@@ -256,3 +256,53 @@ func TestCompareResultStyles(t *testing.T) {
 		}
 	}
 }
+
+func TestConcatMultipleFields(t *testing.T) {
+	tbl := &Table{Fields: []Field{{Name: "a", Type: TypeText}, {Name: "b", Type: TypeText}, {Name: "c", Type: TypeText}}, Rows: [][]string{{"A", "B", "C"}}}
+	rules := []Rule{{Source: "a", Target: "out", Transform: TransformCombine, Params: Params{
+		ConcatFields: []string{"b", "c"}, Separator: "-",
+	}}}
+	cell := Compile(tbl.Fields, rules).ConvertRow(tbl.Rows[0])[0]
+	if cell.Text != "A-B-C" {
+		t.Fatalf("concat = %q", cell.Text)
+	}
+}
+
+func TestValueMappingRowsAndText(t *testing.T) {
+	tbl := &Table{Fields: []Field{{Name: "status", Type: TypeText}}, Rows: [][]string{{"已支付"}}}
+	rows := []Rule{{Source: "status", Target: "code", Transform: TransformMap, Params: Params{
+		MapMode: "rows", MapEntries: []MapEntry{{Old: "已支付", New: "PAID"}},
+	}}}
+	text := []Rule{{Source: "status", Target: "code", Transform: TransformMap, Params: Params{
+		MapMode: "text", Mapping: "已支付=PAID\n已发货=SHIPPED",
+	}}}
+	for name, rules := range map[string][]Rule{"rows": rows, "text": text} {
+		cell := Compile(tbl.Fields, rules).ConvertRow(tbl.Rows[0])[0]
+		if cell.Text != "PAID" {
+			t.Fatalf("%s map = %q", name, cell.Text)
+		}
+	}
+}
+
+func TestJSONKeyRowsAndText(t *testing.T) {
+	tbl := &Table{Fields: []Field{{Name: "a", Type: TypeText}, {Name: "b", Type: TypeText}, {Name: "c", Type: TypeText}}, Rows: [][]string{{"A", "B", "C"}}}
+	rows := []Rule{{Target: "obj", Transform: TransformJSON, Params: Params{
+		JSONMode: "rows", JSONFields: []string{"a", "b"}, JSONKeys: map[string]string{"a": "alpha"},
+	}}}
+	rowsCell := Compile(tbl.Fields, rows).ConvertRow(tbl.Rows[0])[0]
+	if rowsCell.Err != "" || !strings.Contains(rowsCell.Text, `"alpha": "A"`) || !strings.Contains(rowsCell.Text, `"b": "B"`) {
+		t.Fatalf("row JSON keys = %q err=%s", rowsCell.Text, rowsCell.Err)
+	}
+	text := []Rule{{Target: "obj", Transform: TransformJSON, Params: Params{
+		JSONMode: "text", JSONKeyText: "a=alpha\nb\tbeta\nc=alpha",
+	}}}
+	textCell := Compile(tbl.Fields, text).ConvertRow(tbl.Rows[0])[0]
+	if textCell.Err != "" {
+		t.Fatal(textCell.Err)
+	}
+	for _, want := range []string{`"alpha": "A"`, `"beta": "B"`, `"alpha_2": "C"`} {
+		if !strings.Contains(textCell.Text, want) {
+			t.Fatalf("text JSON keys missing %s in %s", want, textCell.Text)
+		}
+	}
+}
