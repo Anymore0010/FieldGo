@@ -1,16 +1,27 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Anymore0010/fieldgo/internal/converter"
 )
 
+func loadTestSample(a *App) {
+	t, err := converter.NewCustomerSample()
+	if err == nil {
+		a.applyTable(t, converter.CustomerSampleRules())
+	}
+}
+
 func TestRuleMenuAndSettings(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
+	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 800)
 	tt.Frame()
 
@@ -110,6 +121,7 @@ func TestSettingsFitsNarrow(t *testing.T) {
 func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
+	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 800)
 	tt.Frame()
 	if err := tt.Click("新表"); err != nil {
@@ -138,6 +150,7 @@ func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
 func TestMultilineTargetSurvivesView(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
+	loadTestSample(a)
 	target := "会话uid\n(同一组会话uid相同)"
 	a.setRules([]converter.Rule{{
 		ID: "x1", Source: "订单号", Target: target, Transform: converter.TransformNone, Type: converter.TypeText,
@@ -161,6 +174,7 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 func TestNewTableFieldsPanelAlwaysVisible(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
+	loadTestSample(a)
 	for _, w := range []int{700, 360} {
 		tt := ui.NewTester(a.View, float32(w), 700)
 		tt.Frame()
@@ -173,6 +187,7 @@ func TestNewTableFieldsPanelAlwaysVisible(t *testing.T) {
 func TestFieldClickKeepsPageStill(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
+	loadTestSample(a)
 	tt := ui.NewTester(a.View, 700, 700)
 	tt.Frame()
 	before, ok := tt.Find("原表")
@@ -190,5 +205,63 @@ func TestFieldClickKeepsPageStill(t *testing.T) {
 	}
 	if after.X < before.X-1 || after.X > before.X+1 {
 		t.Fatalf("page jumped horizontally: %.1f -> %.1f", before.X, after.X)
+	}
+}
+
+func TestFirstRunShowsOpenPrompt(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 800)
+	tt.Frame()
+	if !tt.HasText("从一张源表开始") || !tt.HasText("打开源表") {
+		t.Fatalf("first-run prompt missing: %v", tt.Texts())
+	}
+	if tt.HasText("源表字段") {
+		t.Fatal("first-run screen should not show the converter panes")
+	}
+}
+
+func TestSessionRoundTrip(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	want := sessionState{Sources: []string{`C:\a.xlsx`, `C:\b.csv`}, Tab: 1}
+	if err := saveSession(want); err != nil {
+		t.Fatal(err)
+	}
+	got := loadSession()
+	if len(got.Sources) != 2 || got.Sources[1] != want.Sources[1] || got.Tab != 1 {
+		t.Fatalf("session = %+v", got)
+	}
+}
+
+func TestRestoreSessionReopensSources(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	src := filepath.Join(dir, "source.csv")
+	if err := os.WriteFile(src, []byte("a,b\n1,2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSession(sessionState{Sources: []string{src}, Tab: 1}); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 800)
+	for i := 0; i < 80; i++ {
+		tt.Frame()
+		tt.Advance(20 * time.Millisecond)
+		if len(a.currentTable().Rows) > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := a.currentTable(); len(got.Rows) != 1 || len(got.Fields) != 2 {
+		t.Fatalf("restored table = %+v", got)
+	}
+	if a.tab.Peek() != 1 {
+		t.Fatalf("restored tab = %d", a.tab.Peek())
+	}
+	a.saveSessionNow()
+	next := loadSession()
+	if len(next.Sources) != 1 || next.Sources[0] != src || next.Tab != 1 {
+		t.Fatalf("saved session = %+v", next)
 	}
 }

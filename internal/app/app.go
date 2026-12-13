@@ -49,6 +49,8 @@ type App struct {
 	tab           *ui.Signal[int]
 
 	seq           int64
+	sourcePaths   []string
+	sessionSample string
 	rulesPath     string
 	savedRules    []converter.Rule
 	savedName     string
@@ -62,7 +64,8 @@ type App struct {
 	pageEl        ui.Element
 }
 
-// New prepares the first screen with the customer sample.
+// New prepares an empty first screen. The last source table is restored by
+// restoreSession after the first view is built.
 func New() *App {
 	st := loadSettings()
 	a := &App{
@@ -83,9 +86,6 @@ func New() *App {
 		appearance:    ui.NewSignal(appearanceIndex(st.Appearance)),
 		tab:           ui.NewSignal(0),
 	}
-	if t, err := converter.NewCustomerSample(); err == nil {
-		a.applyTable(t, converter.CustomerSampleRules())
-	}
 	return a
 }
 
@@ -95,6 +95,7 @@ func (a *App) SetWindow(w *mygo.Window) {
 	w.OnClose(func(*mygo.CloseEvent) {
 		a.persistNow()
 		a.saveSettingsNow()
+		a.saveSessionNow()
 	})
 }
 
@@ -239,7 +240,7 @@ func (a *App) ChooseImport() {
 			})
 			return
 		}
-		a.loadPaths(paths)
+		a.loadPaths(paths, 0)
 	}()
 }
 
@@ -249,7 +250,7 @@ func (a *App) ImportPaths(paths []string) {
 		return
 	}
 	a.busy.Set(true)
-	go a.loadPaths(paths)
+	go a.loadPaths(paths, 0)
 }
 
 func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
@@ -257,7 +258,7 @@ func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
 }
 
 // loadPaths must run with busy already true.
-func (a *App) loadPaths(paths []string) {
+func (a *App) loadPaths(paths []string, tab int) {
 	tables := make([]*converter.Table, 0, len(paths))
 	for _, path := range paths {
 		t, err := converter.Load(path)
@@ -265,6 +266,7 @@ func (a *App) loadPaths(paths []string) {
 			msg := err.Error()
 			a.c.Post(func() {
 				a.busy.Set(false)
+				a.ready = true
 				a.toastError("导入失败：" + msg)
 			})
 			return
@@ -303,8 +305,14 @@ func (a *App) loadPaths(paths []string) {
 		appliedSaved = true
 	}
 	a.c.Post(func() {
+		a.sourcePaths = append([]string(nil), paths...)
+		a.sessionSample = ""
 		a.applyTable(t, rules)
+		a.tab.Set(tab)
 		a.busy.Set(false)
+		a.ready = true
+		a.saveSessionNow()
+		a.schedulePersist()
 		prefix := fmt.Sprintf("已导入 %d 行 · %d 个字段", len(t.Rows), len(t.Fields))
 		if len(paths) > 1 {
 			prefix = fmt.Sprintf("已合并 %d 张源表（%s）· %d 行 · %d 个字段", len(paths), mode, len(t.Rows), len(t.Fields))
@@ -319,6 +327,10 @@ func (a *App) loadPaths(paths []string) {
 // ChooseExport asks where to write, then converts every row off the UI thread.
 func (a *App) ChooseExport() {
 	if a.busy.Get() {
+		return
+	}
+	if len(a.currentTable().Fields) == 0 {
+		a.toastError("请先打开源表")
 		return
 	}
 	if len(a.rules.Peek()) == 0 {
@@ -615,8 +627,12 @@ func (a *App) LoadCustomerSample() {
 		a.toastError("示例数据载入失败：" + err.Error())
 		return
 	}
+	a.sourcePaths = nil
+	a.sessionSample = "customer"
 	a.applyTable(t, converter.CustomerSampleRules())
 	a.tab.Set(0)
+	a.ready = true
+	a.saveSessionNow()
 	a.toast("已载入客户订单示例")
 }
 

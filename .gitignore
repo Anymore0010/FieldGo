@@ -18,3 +18,4 @@ mygo_windows_*.syso
 /dark-preview.png
 *.exe~
 /fields-table*.png
+/empty.png

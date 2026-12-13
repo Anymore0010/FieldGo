@@ -148,8 +148,8 @@ func (a *App) View() {
 		OnFileDrop(a.ImportPaths).
 		Children(func() {
 			a.titlebar()
-			a.toolbar()
-			a.page()
+			ui.Show(a.hasTable, a.toolbar)
+			ui.Show(a.hasTable, a.page, a.emptyState)
 		})
 	a.dialogs()
 	// settings dialog is built with the others below
@@ -160,11 +160,7 @@ func (a *App) View() {
 	})
 	a.c.Post(func() {
 		a.loadPersistedRules()
-		if len(a.savedRules) > 0 && rulesCompatible(a.currentTable().Fields, a.savedRules) {
-			a.setRules(a.savedRules)
-			a.layoutChanged()
-		}
-		a.ready = true
+		a.restoreSession()
 	})
 }
 
@@ -177,6 +173,40 @@ func (a *App) applyAppearance(idx int) {
 	default:
 		a.c.SetThemes(lightTheme(), darkTheme())
 	}
+}
+
+func (a *App) hasTable() bool {
+	t := a.table.Get()
+	return t != nil && len(t.Fields) > 0
+}
+
+func (a *App) emptyState() {
+	ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
+		ui.Column().Style(s.Gap(12), s.Align(s.Center), s.MaxWidth(440)).Children(func() {
+			ui.Box().Style(s.Width(52), s.Height(52), s.Radius(14), s.Background(s.Palette.Accent.Alpha(0.12)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(iconGrid).Style(s.Width(26), s.Height(26), s.TextColor(s.Palette.Accent))
+			})
+			ui.Text(func() string {
+				if a.busy.Get() {
+					return "正在打开源表…"
+				}
+				return "从一张源表开始"
+			}).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.Align(s.Center))
+			ui.Text(func() string {
+				if a.busy.Get() {
+					return "请稍候，读取文件并生成新表。"
+				}
+				return "打开 Excel、CSV 或 JSONL 源表，FieldGo 会基于它生成一张新的表。"
+			}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Wrap(true), s.Align(s.Center), s.TextAlign(s.Center))
+			ui.PrimaryButton("").Label("打开源表").Disabled(a.busy).Style(s.Height(36), s.Padding(6, 18)).OnClick(a.ChooseImport).Children(func() {
+				ui.Icon(iconImport).Style(s.Width(15), s.Height(15))
+				ui.Text("打开源表")
+			})
+			ui.Text("Ctrl O · .xlsx / .xls / .csv / .tsv / .jsonl").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Align(s.Center))
+			ui.Text("也可以直接把文件拖到窗口里").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Align(s.Center))
+			ui.Button("载入客户订单示例").Disabled(a.busy).Style(titleBtnStyle).OnClick(a.LoadCustomerSample)
+		})
+	})
 }
 
 func (a *App) titlebar() {
@@ -197,13 +227,13 @@ func (a *App) titlebar() {
 				ui.Icon(iconFile).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 				ui.Text(func() string {
 					t := a.table.Get()
-					if t == nil {
-						return ""
+					if t == nil || len(t.Fields) == 0 {
+						return "未打开源表"
 					}
 					return t.Name
 				}).Style(s.FontSize(11.5), s.SingleLine(true), s.MaxWidth(220))
 			})
-			ui.Show(func() bool { return size.Get().Width >= 1000 }, func() {
+			ui.Show(func() bool { return size.Get().Width >= 1000 && a.hasTable() }, func() {
 				ui.Text(func() string {
 					t := a.table.Get()
 					if t == nil {
