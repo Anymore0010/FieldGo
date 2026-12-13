@@ -56,8 +56,13 @@ func TestRuleMenuAndSettings(t *testing.T) {
 	if err := tt.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("界面缩放") || !tt.HasText("跟随系统") || !tt.HasText("深色") {
+	if !tt.HasText("外观") || !tt.HasText("跟随系统") || !tt.HasText("深色") {
 		t.Fatalf("settings texts: %v", tt.Texts())
+	}
+	a.settingsPage.Set(1)
+	tt.Frame()
+	if !tt.HasText("界面缩放") {
+		t.Fatalf("interface page missing: %v", tt.Texts())
 	}
 	if err := tt.Click("125%"); err != nil {
 		t.Fatal(err)
@@ -66,6 +71,8 @@ func TestRuleMenuAndSettings(t *testing.T) {
 	if got := a.zoomPercent.Peek(); got != 125 {
 		t.Fatalf("zoom = %v, want 125", got)
 	}
+	a.settingsPage.Set(0)
+	tt.Frame()
 	if err := tt.Click("深色"); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +124,7 @@ func TestSettingsFitsNarrow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, name := range []string{"外观", "界面缩放", "完成"} {
+	for _, name := range []string{"外观", "界面", "完成"} {
 		r, ok := tt.Find(name)
 		if !ok {
 			t.Fatalf("%s missing", name)
@@ -125,6 +132,15 @@ func TestSettingsFitsNarrow(t *testing.T) {
 		if r.X < -1 || r.X+r.W > 361 || r.Y < -1 || r.Y+r.H > 501 {
 			t.Errorf("%s at %v exceeds viewport", name, r)
 		}
+	}
+	a.settingsPage.Set(1)
+	tt.Frame()
+	r, ok := tt.Find("界面缩放")
+	if !ok {
+		t.Fatalf("界面缩放 missing")
+	}
+	if r.X < -1 || r.X+r.W > 361 || r.Y < -1 || r.Y+r.H > 501 {
+		t.Errorf("界面缩放 at %v exceeds viewport", r)
 	}
 }
 
@@ -489,6 +505,31 @@ func TestTabScrollbarDragsPage(t *testing.T) {
 	}
 	if a.tabThumb.Peek().X < 500 {
 		t.Fatalf("tab thumb did not move: %v", a.tabThumb.Peek())
+	}
+}
+
+func TestTabThumbStopsBetweenTabs(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	tt.Drag(ui.Point{X: 100, Y: 66}, ui.Point{X: 600, Y: 66})
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	half := a.vw.Peek() / 2
+	if half <= 0 {
+		t.Fatal("no viewport")
+	}
+	if got := a.tabThumb.Peek().X; got < 450 || got > 550 {
+		t.Fatalf("thumb snapped to %v, want ~500", got)
+	}
+	if a.pageScroll.X() <= 0 {
+		t.Fatal("page did not follow the off-tab thumb")
+	}
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	if a.pageScroll.X() >= sideW+9 {
+		t.Fatalf("page snapped to the tab endpoint: %v", a.pageScroll.X())
 	}
 }
 

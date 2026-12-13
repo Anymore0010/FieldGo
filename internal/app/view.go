@@ -388,8 +388,10 @@ func (a *App) toolbar() {
 					if at.X >= half/2 {
 						idx = 1
 					}
-					a.tab.Set(idx)
-					a.c.Post(a.scrollToTab)
+					if idx != a.tab.Peek() {
+						a.tabKeepScroll = true
+						a.tab.Set(idx)
+					}
 				},
 			})
 		})
@@ -423,11 +425,12 @@ func (a *App) page() {
 		ui.Show(func() bool { return a.collapsed.Get() || a.collapseAlpha.Get() > 0.01 }, func() {
 			ui.Box().Style(
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
-				s.Background(s.Palette.Background), s.ZIndex(10),
-				s.Opacity(func() float32 { return a.collapseAlpha.Get() }),
+				s.Background(s.Transparent), s.ZIndex(10),
 			).IgnoreInput(func() bool { return !a.collapsed.Get() }).Children(func() {
-				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
-					ui.Show(func() bool { return a.tab.Get() == 0 }, a.sourcePanel, a.previewPanel)
+				ui.Show(func() bool { return a.tab.Get() == 0 }, func() {
+					a.drawerReveal(true)
+				}, func() {
+					a.drawerReveal(false)
 				})
 			})
 		})
@@ -454,6 +457,35 @@ func (a *App) carouselPage() {
 				ui.Box().Style(s.Width(func() s.Length { return s.Px(a.newFieldsWidth()) }), s.Height(s.Fill), s.MinWidth(0)).Children(a.newFieldsPanel)
 				ui.Box().Style(s.Width(func() s.Length { return s.Px(a.sideWidth()) }), s.Height(s.Fill), s.MinWidth(0)).Children(a.previewPanel)
 			})
+		})
+	})
+}
+
+func (a *App) drawerReveal(fromLeft bool) {
+	ui.Box().Style(
+		s.Position(s.Absolute), s.Top(0), s.Height(s.Fill),
+		s.Width(func() s.Length { return s.Px(a.vw.Get() * a.collapseAlpha.Get()) }),
+		s.Background(s.Palette.Background), s.Overflow(s.Clip), s.ZIndex(11),
+	).Style(s.Dynamic(func() s.Attr {
+		if fromLeft {
+			return s.Left(0)
+		}
+		return s.Right(0)
+	})).Children(func() {
+		ui.Box().Style(
+			s.Position(s.Absolute), s.Top(0), s.Width(func() s.Length { return s.Px(a.vw.Get()) }), s.Height(s.Fill),
+			s.Padding(10),
+		).Style(s.Dynamic(func() s.Attr {
+			if fromLeft {
+				return s.Left(0)
+			}
+			return s.Right(0)
+		})).Children(func() {
+			if fromLeft {
+				a.sourcePanel()
+			} else {
+				a.previewPanel()
+			}
 		})
 	})
 }
@@ -514,6 +546,10 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, newW, pageW, scro
 }
 
 func (a *App) scrollToTab() {
+	if a.tabKeepScroll {
+		a.tabKeepScroll = false
+		return
+	}
 	half := a.vw.Peek() / 2
 	if a.collapsed.Peek() {
 		if a.tab.Peek() == 0 {
@@ -725,11 +761,15 @@ func (a *App) sourcePanel() {
 			ui.Spacer()
 			ui.Button("").Label("收起转换规则").Style(miniIconBtnStyle).Tooltip(func() string {
 				if a.collapsed.Get() {
-					return "展开转换规则"
+					return "展开"
 				}
-				return "收起转换规则"
+				return "收起"
 			}).OnClick(a.ToggleCollapsed).Children(func() {
-				ui.Icon(iconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				ui.Show(func() bool { return !a.collapsed.Get() }, func() {
+					ui.Icon(iconCollapseRight).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				}, func() {
+					ui.Icon(iconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				})
 			})
 
 		})
@@ -1012,13 +1052,8 @@ func (a *App) ruleCard(m *RuleModel) {
 			})
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text("新旧字段 key 映射").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-				ui.SelectNamed(m.jsonMode, []string{"rows", "text"}, func(v string) string {
-					if v == "text" {
-						return "文本"
-					}
-					return "表格"
-				}).Label("JSON key 编辑方式").Style(inputStyle, s.Width(80)).
-					OnChange(func() { a.jsonModeChanged(m) })
+				ui.Spacer()
+				a.jsonModeTabs(m)
 			})
 			ui.Show(func() bool { return m.jsonMode.Get() == "rows" }, func() {
 				ui.DynamicOn(func() string { return strings.Join(m.jsonFields.Get(), "\x00") }, func(_ string) {
@@ -1277,6 +1312,26 @@ func (a *App) jsonModeChanged(m *RuleModel) {
 	a.cellsChanged()
 }
 
+func (a *App) jsonModeTabs(m *RuleModel) {
+	ui.Row().Style(s.Padding(2), s.Gap(2), s.Radius(7), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		for _, opt := range []struct{ id, label string }{{"rows", "表格"}, {"text", "文本"}} {
+			opt := opt
+			ui.Button(opt.label).Style(
+				s.Height(22), s.Padding(2, 8), s.BorderWidth(0), s.Radius(5),
+				s.FontSize(10.5), s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted),
+			).Style(s.Dynamic(func() s.Attr {
+				if m.jsonMode.Get() == opt.id {
+					return s.Of(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+				}
+				return s.Of()
+			})).OnClick(func() {
+				m.jsonMode.Set(opt.id)
+				a.jsonModeChanged(m)
+			})
+		}
+	})
+}
+
 func (a *App) jsonKeyRows(m *RuleModel) {
 	fields := m.jsonFields.Peek()
 	if len(fields) == 0 {
@@ -1290,15 +1345,21 @@ func (a *App) jsonKeyRows(m *RuleModel) {
 			cur = name
 		}
 		key := ui.NewSignal(cur)
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(name).Label(name).Style(
-				s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxWidth(150), s.SingleLine(true),
-			).Tooltip(name)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(
+				s.Grow(1), s.MinWidth(50), s.Height(30), s.Padding(4, 8),
+				s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				s.Background(s.Palette.SurfaceHover), s.Align(s.Center),
+			).Children(func() {
+				ui.Text(name).Style(
+					s.FontSize(11), s.TextColor(s.Palette.Text), s.SingleLine(true),
+				).Tooltip(name).Selectable()
+			})
 			ui.Icon(iconArrow).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 			ti := ui.TextInput(key)
 			ti.Label("JSON key")
 			ti.Placeholder(name)
-			ti.Style(inputStyle, s.Grow(1))
+			ti.Style(inputStyle, s.Grow(1), s.MinWidth(50))
 			ti.OnChange(func() {
 				m.jsonKeys[name] = strings.TrimSpace(key.Get())
 				a.cellsChanged()
@@ -1366,11 +1427,15 @@ func (a *App) previewPanel() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Button("").Label("收起转换规则").Style(miniIconBtnStyle).Tooltip(func() string {
 					if a.collapsed.Get() {
-						return "展开转换规则"
+						return "展开"
 					}
-					return "收起转换规则"
+					return "收起"
 				}).OnClick(a.ToggleCollapsed).Children(func() {
-					ui.Icon(iconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+					ui.Show(func() bool { return !a.collapsed.Get() }, func() {
+						ui.Icon(iconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+					}, func() {
+						ui.Icon(iconCollapseRight).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+					})
 				})
 				ui.Text("新表预览").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 				ui.Show(func() bool { return a.sideWidth() >= 220 }, func() {
@@ -1419,14 +1484,11 @@ func (a *App) previewPanel() {
 				})
 			})
 			ui.Spacer()
-			ui.Show(func() bool { return a.sideWidth() >= 300 }, func() {
-
-			})
+			a.previewStatus()
 		})
 		ui.DynamicOn(a.layout.Get, func(_ int) {
 			a.previewTable()
 		})
-		a.issuesBox()
 	})
 }
 
@@ -1518,32 +1580,48 @@ func (a *App) previewTable() {
 	}).Label("转换结果预览").Style(s.Width(s.Fill), s.Grow(1))
 }
 
-func (a *App) issuesBox() {
-	ui.Dynamic(func() {
-		p := a.preview.Get()
-		if p == nil || p.Issues == 0 {
-			ui.Row().Style(s.Padding(7, 12), s.Gap(6), s.Align(s.Center), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-				ui.Icon(iconCheck).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Success))
-				ui.Text("全部字段通过校验，可导出").Style(s.FontSize(11), s.TextColor(s.Palette.Success))
-			})
-			return
-		}
-		ui.Column().Style(s.Padding(7, 12), s.Gap(3), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconWarn).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Danger))
-				ui.Text(func() string { return fmt.Sprintf("校验问题 %d", p.Issues) }).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.FontWeight(s.Semibold))
-			})
+func (a *App) previewStatus() {
+	ui.Show(func() bool { return a.preview.Get() != nil }, func() {
+		ui.Box().Style(s.Padding(3, 8), s.Radius(9), s.Background(s.Palette.SurfaceHover)).Tooltip(func() string {
+			p := a.preview.Get()
+			if p == nil {
+				return ""
+			}
+			if p.Issues == 0 {
+				return "全部字段通过校验，可导出"
+			}
+			lines := []string{fmt.Sprintf("校验问题 %d", p.Issues)}
 			shown := p.IssueList
 			if len(shown) > 4 {
 				shown = shown[:4]
 			}
 			for _, it := range shown {
-				ui.Text(fmt.Sprintf("第 %d 行 · %s：%s", it.Row, it.Target, it.Msg)).
-					Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				lines = append(lines, fmt.Sprintf("第 %d 行 · %s：%s", it.Row, it.Target, it.Msg))
 			}
 			if p.Issues > len(shown) {
-				ui.Text(fmt.Sprintf("另有 %d 条未显示", p.Issues-len(shown))).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+				lines = append(lines, fmt.Sprintf("另有 %d 条未显示", p.Issues-len(shown)))
 			}
+			return strings.Join(lines, "\n")
+		}).Children(func() {
+			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+				ui.Dynamic(func() {
+					p := a.preview.Get()
+					if p == nil {
+						return
+					}
+					if p.Issues == 0 {
+						ui.Icon(iconCheck).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.Success))
+						ui.Show(func() bool { return a.sideWidth() >= 240 }, func() {
+							ui.Text("校验通过").Style(s.FontSize(10.5), s.TextColor(s.Palette.Success), s.NoWrap(true))
+						})
+						return
+					}
+					ui.Icon(iconWarn).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.Danger))
+					ui.Show(func() bool { return a.sideWidth() >= 240 }, func() {
+						ui.Text(fmt.Sprintf("%d 个问题", p.Issues)).Style(s.FontSize(10.5), s.TextColor(s.Palette.Danger), s.NoWrap(true))
+					})
+				})
+			})
 		})
 	})
 }
@@ -1602,89 +1680,170 @@ func (a *App) dialogs() {
 
 func (a *App) settingsDialog() {
 	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
-		panel.Label("设置").Style(s.Width(func() s.Length {
-			w := a.c.Size().Get().Width - 32
-			if w > 500 {
-				w = 500
-			}
-			if w < 280 {
-				w = 280
-			}
-			return s.Px(w)
-		}), s.Padding(18))
-		scrollH := func() s.Length {
-			h := a.c.Size().Get().Height - 170
-			if h < 120 {
-				h = 120
-			}
-			if h > 500 {
-				h = 500
-			}
-			return s.Px(h)
-		}
-		ui.Column().Style(s.Gap(10), s.MinHeight(0)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text("设置").Style(s.FontSize(16), s.FontWeight(s.Semibold))
+		panel.Label("设置").Style(
+			s.Width(func() s.Length {
+				w := a.c.Size().Get().Width - 40
+				if w > 660 {
+					w = 660
+				}
+				if w < 300 {
+					w = 300
+				}
+				return s.Px(w)
+			}),
+			s.Height(func() s.Length {
+				h := a.c.Size().Get().Height - 90
+				if h > 560 {
+					h = 560
+				}
+				if h < 320 {
+					h = 320
+				}
+				return s.Px(h)
+			}),
+			s.Padding(0), s.Overflow(s.Clip),
+		)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			ui.Column().Style(
+				s.Width(func() s.Length {
+					if a.c.Size().Get().Width < 520 {
+						return s.Px(132)
+					}
+					return s.Px(164)
+				}),
+				s.Height(s.Fill), s.Padding(10), s.Gap(2),
+				s.Background(s.Palette.SurfaceHover),
+				s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
+			).Children(func() {
+				ui.Text("设置").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.Padding(4, 8, 10, 8))
+				a.settingsNavItem(0, "外观", iconSun)
+				a.settingsNavItem(1, "界面", iconGear)
+				a.settingsNavItem(2, "规则与数据", iconOpen)
+				a.settingsNavItem(3, "关于", iconHelp)
 				ui.Spacer()
-				ui.Text("FieldGo " + appVersion).Style(mutedStyle)
+				ui.Text("FieldGo "+appVersion).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Padding(4, 8))
 			})
-			ui.ScrollView().Style(s.Height(scrollH), s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Gap(14), s.Padding(0, 4, 0, 4)).Children(func() {
-					ui.Column().Style(s.Gap(8)).Children(func() {
-						ui.Text("外观").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-						ui.Segmented(a.appearance, "跟随系统", "浅色", "深色").FillEqually().Label("外观")
-						ui.Text("深色模式会应用到整个窗口；跟随系统会随桌面外观切换。").Style(hintStyle)
-					})
-					ui.Divider()
-					ui.Column().Style(s.Gap(8)).Children(func() {
-						ui.Text("界面缩放").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.NumberInput(a.zoomPercent, zoomMin, zoomMax, 5).Label("缩放比例").Style(s.Width(96))
-							ui.Text("%").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-							ui.Text("50 – 200，可输入任意值").Style(mutedStyle)
-						})
-						ui.Slider(a.zoomPercent, zoomMin, zoomMax).Label("缩放比例").Style(s.Width(s.Fill))
-						ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-							for _, preset := range []float64{75, 90, 100, 110, 125, 150} {
-								p := preset
-								ui.Button(fmt.Sprintf("%.0f%%", p)).Style(
-									s.Height(26), s.Padding(2, 8), s.FontSize(11.5),
-								).Style(s.Dynamic(func() s.Attr {
-									if int(a.zoomPercent.Get()+0.5) == int(p) {
-										return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.BorderWidth(0))
-									}
-									return s.Of()
-								})).OnClick(func() { a.zoomPercent.Set(p) })
-							}
-						})
-						ui.Text("缩放会立即应用到整个窗口，并保存在应用数据中。").Style(hintStyle)
-					})
-					ui.Divider()
-					ui.Column().Style(s.Gap(6)).Children(func() {
-						ui.Text("规则与数据").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-						ui.Text("当前规则自动保存在 rules.json；导入同列表格时，若列名匹配会自动套用。").Style(hintStyle)
-						dir, err := dataDir()
-						if err != nil {
-							ui.Text("应用数据目录不可用："+err.Error()).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.Wrap(true))
-						} else {
-							ui.Text(dir).Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Padding(18, 18, 14, 18), s.Gap(10)).Children(func() {
+				ui.Text(func() string {
+					return []string{"外观", "界面", "规则与数据", "关于"}[a.settingsPage.Get()]
+				}).Style(s.FontSize(18), s.FontWeight(s.Semibold))
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+					ui.DynamicOn(a.settingsPage.Get, func(_ int) {
+						switch a.settingsPage.Get() {
+						case 0:
+							a.settingsAppearance()
+						case 1:
+							a.settingsInterface()
+						case 2:
+							a.settingsData()
+						default:
+							a.settingsAbout()
 						}
-						ui.Row().Style(s.Gap(8)).Children(func() {
-							ui.Button("打开应用数据文件夹").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
-								if dir, err := dataDir(); err == nil {
-									_ = osMkdirAll(dir)
-									if err := mygo.Shell.OpenPath(dir); err != nil {
-										a.toastError("无法打开文件夹：" + err.Error())
-									}
-								}
-							})
-							ui.Button("恢复默认缩放").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() { a.zoomPercent.Set(100) })
-						})
 					})
 				})
+				ui.Row().Style(s.Justify(s.End)).Children(func() {
+					ui.PrimaryButton("完成").OnClick(func() { a.settingsOpen.Set(false) })
+				})
 			})
-			ui.Row().Style(s.Justify(s.End)).Children(func() {
-				ui.PrimaryButton("完成").OnClick(func() { a.settingsOpen.Set(false) })
+		})
+	})
+}
+
+func (a *App) settingsNavItem(idx int, title string, icon *ui.SVG) {
+	active := func() bool { return a.settingsPage.Get() == idx }
+	ui.Button("").Label(title).Style(
+		s.Width(s.Fill), s.Height(34), s.Padding(4, 8), s.Gap(8), s.Radius(7),
+		s.Background(s.Transparent), s.BorderWidth(0), s.Justify(s.Start),
+	).Style(s.Dynamic(func() s.Attr {
+		if active() {
+			return s.Of(s.Background(s.Palette.Surface))
+		}
+		return s.Of()
+	})).OnClick(func() { a.settingsPage.Set(idx) }).Children(func() {
+		ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+			ui.Icon(icon).Style(s.Width(14), s.Height(14)).Style(s.Dynamic(func() s.Attr {
+				if active() {
+					return s.Of(s.TextColor(s.Palette.Accent))
+				}
+				return s.Of(s.TextColor(s.Palette.TextMuted))
+			}))
+			ui.Text(title).Style(s.FontSize(12)).Style(s.Dynamic(func() s.Attr {
+				if active() {
+					return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+				}
+				return s.Of(s.TextColor(s.Palette.TextMuted))
+			}))
+		})
+	})
+}
+
+func (a *App) settingsAppearance() {
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.Text("配色").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Text("深色模式会应用到整个窗口；跟随系统会随桌面外观切换。").Style(hintStyle)
+		ui.Segmented(a.appearance, "跟随系统", "浅色", "深色").FillEqually().Label("外观")
+		ui.Divider()
+		ui.Text("当前主题").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Text(func() string {
+			return []string{"跟随系统", "浅色", "深色"}[a.appearance.Get()]
+		}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+func (a *App) settingsInterface() {
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.Text("界面缩放").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Text("缩放会立即应用到整个窗口，并保存在应用数据中。").Style(hintStyle)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.NumberInput(a.zoomPercent, zoomMin, zoomMax, 5).Label("缩放比例").Style(s.Width(96))
+			ui.Text("%").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text("50 – 200，可输入任意值").Style(mutedStyle)
+		})
+		ui.Slider(a.zoomPercent, zoomMin, zoomMax).Label("缩放比例").Style(s.Width(s.Fill))
+		ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+			for _, preset := range []float64{75, 90, 100, 110, 125, 150} {
+				p := preset
+				ui.Button(fmt.Sprintf("%.0f%%", p)).Style(
+					s.Height(26), s.Padding(2, 8), s.FontSize(11.5),
+				).Style(s.Dynamic(func() s.Attr {
+					if int(a.zoomPercent.Get()+0.5) == int(p) {
+						return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.BorderWidth(0))
+					}
+					return s.Of()
+				})).OnClick(func() { a.zoomPercent.Set(p) })
+			}
+		})
+		ui.Divider()
+		ui.Button("恢复默认缩放").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() { a.zoomPercent.Set(100) })
+	})
+}
+
+func (a *App) settingsData() {
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		ui.Text("规则与数据").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Text("当前规则自动保存在 rules.json；导入同列表格时，若列名匹配会自动套用。源表不会被复制，仍从原文件读取。").Style(hintStyle)
+		ui.Divider()
+		ui.Text("应用数据目录").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+		dir, err := dataDir()
+		if err != nil {
+			ui.Text("应用数据目录不可用："+err.Error()).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.Wrap(true))
+		} else {
+			ui.Text(dir).Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+		}
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			ui.Button("打开应用数据文件夹").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
+				if dir, err := dataDir(); err == nil {
+					_ = osMkdirAll(dir)
+					if err := mygo.Shell.OpenPath(dir); err != nil {
+						a.toastError("无法打开文件夹：" + err.Error())
+					}
+				}
+			})
+			ui.Button("规则与数据说明").Style(s.Height(28), s.FontSize(11.5)).Menu(func(m *ui.Menu) {
+				m.Item("导入规则…").OnClick(a.ImportRules)
+				m.Item("导出规则…").OnClick(a.ExportRules)
+				m.Separator()
+				m.Item("恢复默认规则").OnClick(a.ResetRules)
 			})
 		})
 	})
