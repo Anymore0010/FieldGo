@@ -42,21 +42,28 @@ type App struct {
 
 	aboutOpen     *ui.Signal[bool]
 	shortcutsOpen *ui.Signal[bool]
+	settingsOpen  *ui.Signal[bool]
+	zoomPercent   *ui.Signal[float64]
+	appearance    *ui.Signal[int]
 	tab           *ui.Signal[int]
 
-	seq          int64
-	rulesPath    string
-	savedRules   []converter.Rule
-	savedName    string
-	ready        bool
-	rulesDirty   bool
-	persistTimer *time.Timer
-	persistMu    sync.Mutex
-	pageEl       ui.Element
+	seq           int64
+	rulesPath     string
+	savedRules    []converter.Rule
+	savedName     string
+	ready         bool
+	rulesDirty    bool
+	persistTimer  *time.Timer
+	persistMu     sync.Mutex
+	settingsTimer *time.Timer
+	settingsMu    sync.Mutex
+	settingsDirty bool
+	pageEl        ui.Element
 }
 
 // New prepares the first screen with the customer sample.
 func New() *App {
+	st := loadSettings()
 	a := &App{
 		table:         ui.NewSignal[*converter.Table](nil),
 		rules:         ui.NewSignalFunc([]*RuleModel{}, nil),
@@ -69,6 +76,9 @@ func New() *App {
 		dropOver:      ui.NewSignal(false),
 		aboutOpen:     ui.NewSignal(false),
 		shortcutsOpen: ui.NewSignal(false),
+		settingsOpen:  ui.NewSignal(false),
+		zoomPercent:   ui.NewSignal(st.Zoom * 100),
+		appearance:    ui.NewSignal(appearanceIndex(st.Appearance)),
 		tab:           ui.NewSignal(0),
 	}
 	if t, err := converter.NewCustomerSample(); err == nil {
@@ -80,7 +90,10 @@ func New() *App {
 // SetWindow gives the app the window returned by NewWindow.
 func (a *App) SetWindow(w *mygo.Window) {
 	a.win = w
-	w.OnClose(func(*mygo.CloseEvent) { a.persistNow() })
+	w.OnClose(func(*mygo.CloseEvent) {
+		a.persistNow()
+		a.saveSettingsNow()
+	})
 }
 
 // Focus brings the window forward for a second launch.
@@ -345,7 +358,7 @@ func defaultExportPath(t *converter.Table) string {
 // rulesStorePath is the app-data file that keeps the current rules between
 // launches.
 func (a *App) rulesStorePath() (string, error) {
-	dir, err := mygo.App.Path(mygo.PathUserData)
+	dir, err := dataDir()
 	if err != nil {
 		return "", err
 	}
@@ -363,6 +376,38 @@ func (a *App) loadPersistedRules() {
 	}
 	a.savedRules = set.Rules
 	a.savedName = set.Name
+}
+
+// scheduleSettingsSave keeps a rapid slider drag from writing settings.json on
+// every step.
+func (a *App) scheduleSettingsSave() {
+	if a.c == nil {
+		return
+	}
+	a.settingsDirty = true
+	a.settingsMu.Lock()
+	if a.settingsTimer != nil {
+		a.settingsTimer.Stop()
+	}
+	a.settingsTimer = time.AfterFunc(300*time.Millisecond, func() {
+		a.c.Post(a.saveSettingsNow)
+	})
+	a.settingsMu.Unlock()
+}
+
+func (a *App) saveSettingsNow() {
+	if !a.settingsDirty {
+		return
+	}
+	a.settingsMu.Lock()
+	if a.settingsTimer != nil {
+		a.settingsTimer.Stop()
+		a.settingsTimer = nil
+	}
+	a.settingsMu.Unlock()
+	if err := saveSettings(a.zoomPercent.Peek(), appearanceName(a.appearance.Peek())); err == nil {
+		a.settingsDirty = false
+	}
 }
 
 // schedulePersist writes the current rules to app data after a short pause, so

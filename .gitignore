@@ -10,3 +10,6 @@ mygo_windows_*.syso
 /full*.png
 /final*.png
 /test*.png
+/settings-*.png
+/dark.png
+/exe-icon.png

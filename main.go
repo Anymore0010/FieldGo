@@ -2,6 +2,7 @@
 package main
 
 import (
+	_ "embed"
 	"log"
 	"math"
 
@@ -10,6 +11,9 @@ import (
 
 	"github.com/Anymore0010/fieldgo/internal/app"
 )
+
+//go:embed resources/icon.png
+var appIcon []byte
 
 func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -45,6 +49,7 @@ func main() {
 			Content:           ui.View(fieldgo.View),
 		})
 		fieldgo.SetWindow(win)
+		_ = win.SetIcon(appIcon)
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

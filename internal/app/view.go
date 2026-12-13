@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -25,6 +26,7 @@ var (
 	iconMinus  = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 6h8"/></svg>`))
 	iconMax    = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`))
 	iconClose  = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4"/></svg>`))
+	iconGear   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.87 2.87-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.87-2.87.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1.1H3V9.9h.09A1.7 1.7 0 0 0 4.6 8.8a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.87-2.87.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.1-1.55V3h4v.09A1.7 1.7 0 0 0 15.2 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.87 2.87-.06.06A1.7 1.7 0 0 0 19.4 9c.18.6.6 1.1 1.2 1.3H21v4h-.09a1.7 1.7 0 0 0-1.51.7z"/></svg>`))
 	iconHelp   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.4 2.4 0 0 1 4.7.7c0 1.6-2.4 1.9-2.4 3.5"/><path d="M12 17.3h.01"/></svg>`))
 	iconWarn   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 21 19.6H3z"/><path d="M12 9.4v4.3"/><path d="M12 17.2h.01"/></svg>`))
 
@@ -38,7 +40,7 @@ var (
 		s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
 	)
 	toolbarStyle = s.Of(
-		s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Gap(8),
+		s.Width(s.Fill), s.Height(38), s.Padding(0, 12), s.Gap(8),
 		s.Direction(s.Horizontal), s.Align(s.Center), s.MinWidth(0), s.Justify(s.SpaceBetween),
 		s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
 	)
@@ -51,6 +53,22 @@ var (
 	winCloseStyle = s.Of(
 		winBtnStyle,
 		s.Hover(s.Background(s.Hex("#C42B1C")), s.TextColor(s.RGB(255, 255, 255))),
+	)
+	titleBtnStyle = s.Of(
+		s.Height(28), s.Padding(4, 10), s.FontSize(11.5), s.Radius(5),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
+	titleIconBtnStyle = s.Of(
+		s.Width(30), s.Height(28), s.Padding(0), s.Radius(5),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
+	tableActionStyle = s.Of(
+		s.Height(28), s.Padding(4, 10), s.Gap(5), s.FontSize(11.5), s.Radius(6),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
 	)
 	panelStyle = s.Of(
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -91,13 +109,25 @@ func typeName(v string) string      { return converter.TypeLabel(converter.Value
 // View builds the window. It runs once; signals update the pieces that change.
 func (a *App) View() {
 	a.c = ui.Current()
-	a.c.SetThemes(lightTheme(), darkTheme())
+	a.c.SetZoom(float32(a.zoomPercent.Peek() / 100))
+	a.applyAppearance(a.appearance.Peek())
+	ui.Watch(a.zoomPercent.Get, func(z, prev float64) {
+		a.c.SetZoom(float32(z / 100))
+		if prev != 0 {
+			a.scheduleSettingsSave()
+		}
+	})
+	ui.Watch(a.appearance.Get, func(v, prev int) {
+		a.applyAppearance(v)
+		a.scheduleSettingsSave()
+	})
 	ui.Shortcut(ui.Cmd, ui.KeyO, a.ChooseImport)
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.ChooseExport)
 	ui.Shortcut(ui.Cmd, ui.KeyD, a.ToggleOrig)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, a.ExportRules)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyI, a.ImportRules)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, a.AddRule)
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.settingsOpen.Set(true) })
 
 	ui.Column().Style(rootStyle).
 		Style(s.Dynamic(func() s.Attr {
@@ -114,6 +144,7 @@ func (a *App) View() {
 			a.page()
 		})
 	a.dialogs()
+	// settings dialog is built with the others below
 	// Restore the saved rules after the first view is built: applying them
 	// writes signals, which the view body must not do.
 	ui.Watch(func() int { return a.tab.Get()*1000000 + int(a.c.Size().Get().Width) }, func(_, _ int) {
@@ -129,10 +160,21 @@ func (a *App) View() {
 	})
 }
 
+func (a *App) applyAppearance(idx int) {
+	switch idx {
+	case 1:
+		a.c.SetTheme(lightTheme())
+	case 2:
+		a.c.SetTheme(darkTheme())
+	default:
+		a.c.SetThemes(lightTheme(), darkTheme())
+	}
+}
+
 func (a *App) titlebar() {
 	ui.Row().Style(titlebarStyle).Children(func() {
 		ui.Row().Style(
-			s.Grow(1), s.Height(s.Fill), s.Padding(0, 8, 0, 12),
+			s.Height(s.Fill), s.Padding(0, 8, 0, 12),
 			s.Gap(8), s.Align(s.Center), s.MinWidth(0),
 		).DragWindow().Children(func() {
 			ui.Box().Style(s.Width(22), s.Height(22), s.Radius(5), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -159,6 +201,8 @@ func (a *App) titlebar() {
 				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
 		})
+		ui.Spacer()
+		a.titleActions()
 		ui.Row().Style(s.NoShrink(true), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Button("").Label("最小化").Style(winBtnStyle).OnClick(func() {
 				if a.win != nil {
@@ -185,38 +229,44 @@ func (a *App) titlebar() {
 	})
 }
 
+func (a *App) titleActions() {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.MenuButton("规则", func(m *ui.Menu) {
+			m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
+			m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
+			m.Separator()
+			m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
+			m.Item("恢复默认规则").OnClick(a.ResetRules)
+			m.Separator()
+			m.Item("上次规则").OnClick(a.ApplySavedRules)
+		}).Disabled(a.busy).Style(titleBtnStyle)
+		ui.Button("").Label("打开表格").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
+			ui.Icon(iconImport).Style(s.Width(14), s.Height(14))
+			ui.Text("打开")
+		})
+		ui.Button("").Label("导出转换结果").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseExport).Children(func() {
+			ui.Icon(iconExport).Style(s.Width(14), s.Height(14))
+			ui.Text("导出")
+		})
+		ui.Button("").Label("设置").Style(titleIconBtnStyle).Tooltip("设置").OnClick(func() { a.settingsOpen.Set(true) }).Children(func() {
+			ui.Icon(iconGear).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Button("").Label("帮助").Style(titleIconBtnStyle).Tooltip("帮助").Menu(func(m *ui.Menu) {
+			m.Item("设置…").OnClick(func() { a.settingsOpen.Set(true) })
+			m.Separator()
+			m.Item("关于 FieldGo").OnClick(func() { a.aboutOpen.Set(true) })
+			m.Item("键盘快捷键").OnClick(func() { a.shortcutsOpen.Set(true) })
+		}).Children(func() {
+			ui.Icon(iconHelp).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+		})
+	})
+}
+
 func (a *App) toolbar() {
 	ui.Row().Style(toolbarStyle).Children(func() {
-		ui.Tabs(a.tab, "原表", "新表").Style(s.Height(46), s.NoShrink(true))
+		ui.Tabs(a.tab, "原表", "新表").Style(s.Height(38), s.NoShrink(true))
 		ui.Spacer()
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Button("").Label("导出规则").Disabled(a.busy).Style(iconBtnStyle).Tooltip("导出规则文件").OnClick(a.ExportRules).Children(func() {
-				ui.Icon(iconSave).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
-			})
-			ui.Button("").Label("导入规则").Disabled(a.busy).Style(iconBtnStyle).Tooltip("从规则文件导入").OnClick(a.ImportRules).Children(func() {
-				ui.Icon(iconOpen).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
-			})
-			ui.MenuButton("预设", func(m *ui.Menu) {
-				m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
-				m.Item("恢复默认规则").OnClick(a.ResetRules)
-				m.Separator()
-				m.Item("上次规则").OnClick(a.ApplySavedRules)
-			}).Disabled(a.busy).Style(s.Height(30), s.FontSize(11.5), s.Padding(4, 8))
-			ui.Button("").Label("导入表格").Disabled(a.busy).Style(inputStyle, s.Gap(6), s.Padding(4, 10)).OnClick(a.ChooseImport).Children(func() {
-				ui.Icon(iconImport).Style(s.Width(15), s.Height(15))
-				ui.Text("导入")
-			})
-			ui.PrimaryButton("").Label("导出转换结果").Disabled(a.busy).Style(s.Height(30), s.Gap(6), s.Padding(4, 12)).OnClick(a.ChooseExport).Children(func() {
-				ui.Icon(iconExport).Style(s.Width(15), s.Height(15))
-				ui.Text("导出")
-			})
-			ui.Button("").Label("帮助").Style(iconBtnStyle).Tooltip("帮助").Menu(func(m *ui.Menu) {
-				m.Item("关于 FieldGo").OnClick(func() { a.aboutOpen.Set(true) })
-				m.Item("键盘快捷键").OnClick(func() { a.shortcutsOpen.Set(true) })
-			}).Children(func() {
-				ui.Icon(iconHelp).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
-			})
-		})
+		ui.Text("规则自动保存在应用数据中").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 	})
 }
 
@@ -913,7 +963,7 @@ func (a *App) countBadge(value func() int) {
 
 func (a *App) dialogs() {
 	ui.Dialog(a.aboutOpen, func(panel ui.Element) {
-		panel.Label("关于FieldGo").Style(s.Width(410), s.Padding(20))
+		panel.Label("关于 FieldGo").Style(s.Width(410), s.Padding(20))
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Box().Style(s.Width(34), s.Height(34), s.Radius(7), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -935,12 +985,14 @@ func (a *App) dialogs() {
 		})
 	})
 	ui.Dialog(a.shortcutsOpen, func(panel ui.Element) {
-		panel.Label("键盘快捷键").Style(s.Width(380), s.Padding(20))
+		panel.Label("键盘快捷键").Style(s.Width(400), s.Padding(20))
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			ui.Text("键盘快捷键").Style(s.FontSize(15), s.FontWeight(s.Semibold))
 			for _, row := range [][2]string{
-				{"导入表格", "Ctrl O"}, {"导出转换结果", "Ctrl S"}, {"对比原值", "Ctrl D"},
-				{"添加转换字段", "Ctrl Shift N"}, {"全屏 / 还原", "F11"}, {"关闭对话框", "Esc"},
+				{"导入表格", "Ctrl O"}, {"导出转换结果", "Ctrl S"},
+				{"导出规则", "Ctrl Shift E"}, {"导入规则", "Ctrl Shift I"},
+				{"添加转换字段", "Ctrl Shift N"}, {"对比原值", "Ctrl D"},
+				{"设置", "Ctrl ,"}, {"全屏 / 还原", "F11"}, {"关闭对话框", "Esc"},
 			} {
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
 					ui.Text(row[0]).Style(s.FontSize(12))
@@ -949,6 +1001,88 @@ func (a *App) dialogs() {
 			}
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton("关闭").OnClick(func() { a.shortcutsOpen.Set(false) })
+			})
+		})
+	})
+	a.settingsDialog()
+}
+
+func (a *App) settingsDialog() {
+	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
+		panel.Label("设置").Style(s.Width(500), s.Padding(18))
+		scrollH := func() s.Length {
+			h := a.c.Size().Get().Height - 170
+			if h < 260 {
+				h = 260
+			}
+			if h > 500 {
+				h = 500
+			}
+			return s.Px(h)
+		}
+		ui.Column().Style(s.Gap(10), s.MinHeight(0)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text("设置").Style(s.FontSize(16), s.FontWeight(s.Semibold))
+				ui.Spacer()
+				ui.Text("FieldGo " + appVersion).Style(mutedStyle)
+			})
+			ui.ScrollView().Style(s.Height(scrollH), s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Column().Style(s.Gap(14), s.Padding(0, 4, 0, 4)).Children(func() {
+					ui.Column().Style(s.Gap(8)).Children(func() {
+						ui.Text("外观").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+						ui.Segmented(a.appearance, "跟随系统", "浅色", "深色").FillEqually().Label("外观")
+						ui.Text("深色模式会应用到整个窗口；跟随系统会随桌面外观切换。").Style(hintStyle)
+					})
+					ui.Divider()
+					ui.Column().Style(s.Gap(8)).Children(func() {
+						ui.Text("界面缩放").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.NumberInput(a.zoomPercent, zoomMin, zoomMax, 5).Label("缩放比例").Style(s.Width(96))
+							ui.Text("%").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+							ui.Text("50 – 200，可输入任意值").Style(mutedStyle)
+						})
+						ui.Slider(a.zoomPercent, zoomMin, zoomMax).Label("缩放比例").Style(s.Width(s.Fill))
+						ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+							for _, preset := range []float64{75, 90, 100, 110, 125, 150} {
+								p := preset
+								ui.Button(fmt.Sprintf("%.0f%%", p)).Style(
+									s.Height(26), s.Padding(2, 8), s.FontSize(11.5),
+								).Style(s.Dynamic(func() s.Attr {
+									if int(a.zoomPercent.Get()+0.5) == int(p) {
+										return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.BorderWidth(0))
+									}
+									return s.Of()
+								})).OnClick(func() { a.zoomPercent.Set(p) })
+							}
+						})
+						ui.Text("缩放会立即应用到整个窗口，并保存在应用数据中。").Style(hintStyle)
+					})
+					ui.Divider()
+					ui.Column().Style(s.Gap(6)).Children(func() {
+						ui.Text("规则与数据").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+						ui.Text("当前规则自动保存在 rules.json；导入同列表格时，若列名匹配会自动套用。").Style(hintStyle)
+						dir, err := dataDir()
+						if err != nil {
+							ui.Text("应用数据目录不可用："+err.Error()).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.Wrap(true))
+						} else {
+							ui.Text(dir).Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+						}
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.Button("打开应用数据文件夹").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
+								if dir, err := dataDir(); err == nil {
+									_ = osMkdirAll(dir)
+									if err := mygo.Shell.OpenPath(dir); err != nil {
+										a.toastError("无法打开文件夹：" + err.Error())
+									}
+								}
+							})
+							ui.Button("恢复默认缩放").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() { a.zoomPercent.Set(100) })
+						})
+					})
+				})
+			})
+			ui.Row().Style(s.Justify(s.End)).Children(func() {
+				ui.PrimaryButton("完成").OnClick(func() { a.settingsOpen.Set(false) })
 			})
 		})
 	})
