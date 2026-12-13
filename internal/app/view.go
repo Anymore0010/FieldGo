@@ -1097,24 +1097,21 @@ func (a *App) paramBlocks(m *RuleModel) {
 }
 
 func (a *App) mapModeChanged(m *RuleModel) {
-	rows := m.mapRows.Peek()
-	if m.mapMode.Get() == "rows" && len(rows) == 0 && strings.TrimSpace(m.mapping.Get()) != "" {
+	if m.mapMode.Get() == "rows" {
 		m.mapRows.Set(a.parseMapRows(m, m.mapping.Get()))
 		a.cellsChanged()
 		return
 	}
-	if m.mapMode.Get() == "text" && strings.TrimSpace(m.mapping.Get()) == "" && len(rows) > 0 {
-		var lines []string
-		for _, r := range rows {
-			old := strings.TrimSpace(r.old.Get())
-			if old == "" {
-				continue
-			}
-			lines = append(lines, old+"="+r.new.Get())
+	var lines []string
+	for _, r := range m.mapRows.Peek() {
+		old := strings.TrimSpace(r.old.Get())
+		if old == "" {
+			continue
 		}
-		m.mapping.Set(strings.Join(lines, "\n"))
-		a.cellsChanged()
+		lines = append(lines, old+"="+r.new.Get())
 	}
+	m.mapping.Set(strings.Join(lines, "\n"))
+	a.cellsChanged()
 }
 
 func (a *App) parseMapRows(m *RuleModel, text string) []*mapRow {
@@ -1184,7 +1181,7 @@ func (a *App) mapRowsEditor(m *RuleModel) {
 }
 
 func (a *App) jsonModeChanged(m *RuleModel) {
-	if m.jsonMode.Get() == "text" && strings.TrimSpace(m.jsonKeyText.Get()) == "" && len(m.jsonFields.Peek()) > 0 {
+	if m.jsonMode.Get() == "text" {
 		var lines []string
 		for _, f := range m.jsonFields.Peek() {
 			key := m.jsonKeys[f]
@@ -1195,21 +1192,38 @@ func (a *App) jsonModeChanged(m *RuleModel) {
 		}
 		m.jsonKeyText.Set(strings.Join(lines, "\n"))
 		a.cellsChanged()
+		return
 	}
-	if m.jsonMode.Get() == "rows" && len(m.jsonFields.Peek()) == 0 && strings.TrimSpace(m.jsonKeyText.Get()) != "" {
-		var fields []string
-		for _, line := range strings.Split(strings.ReplaceAll(m.jsonKeyText.Get(), "\r\n", "\n"), "\n") {
-			field, key, ok := strings.Cut(strings.TrimSpace(line), "=")
-			if !ok || strings.TrimSpace(field) == "" {
-				continue
-			}
-			field = strings.TrimSpace(field)
-			fields = append(fields, field)
-			m.jsonKeys[field] = strings.TrimSpace(key)
+	var fields []string
+	keys := map[string]string{}
+	for _, line := range strings.Split(strings.ReplaceAll(m.jsonKeyText.Get(), "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
 		}
-		m.jsonFields.Set(fields)
-		a.cellsChanged()
+		var field, key string
+		switch {
+		case strings.ContainsRune(line, '\t'):
+			field, key, _ = strings.Cut(line, "\t")
+		case strings.ContainsRune(line, '='):
+			field, key, _ = strings.Cut(line, "=")
+		case strings.ContainsRune(line, ','):
+			field, key, _ = strings.Cut(line, ",")
+		default:
+			continue
+		}
+		field, key = strings.TrimSpace(field), strings.TrimSpace(key)
+		if field == "" {
+			continue
+		}
+		fields = append(fields, field)
+		if key != "" {
+			keys[field] = key
+		}
 	}
+	m.jsonFields.Set(fields)
+	m.jsonKeys = keys
+	a.cellsChanged()
 }
 
 func (a *App) jsonKeyRows(m *RuleModel) {

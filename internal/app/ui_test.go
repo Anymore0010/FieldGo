@@ -446,3 +446,43 @@ func TestTransformOptionsAreRegularized(t *testing.T) {
 		}
 	}
 }
+
+func TestMappingModeSwitchesSyncBothWays(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+
+	m := newRuleModel(a, converter.Rule{ID: "m", Transform: converter.TransformMap, Target: "m"}, a.currentTable().Fields)
+	m.mapMode.Set("rows")
+	m.mapRows.Set([]*mapRow{{seq: 1, old: ui.NewSignal("A"), new: ui.NewSignal("1")}})
+	m.mapMode.Set("text")
+	a.mapModeChanged(m)
+	if got := m.mapping.Get(); got != "A=1" {
+		t.Fatalf("rows->text = %q", got)
+	}
+	m.mapping.Set("A=2")
+	m.mapMode.Set("rows")
+	a.mapModeChanged(m)
+	rows := m.mapRows.Peek()
+	if len(rows) != 1 || rows[0].old.Get() != "A" || rows[0].new.Get() != "2" {
+		t.Fatalf("text->rows did not parse edits: %#v", rows)
+	}
+
+	j := newRuleModel(a, converter.Rule{ID: "j", Transform: converter.TransformJSON, Target: "j"}, a.currentTable().Fields)
+	j.jsonFields.Set([]string{"订单号"})
+	j.jsonKeys["订单号"] = "order_id"
+	j.jsonMode.Set("text")
+	a.jsonModeChanged(j)
+	if got := j.jsonKeyText.Get(); got != "订单号=order_id" {
+		t.Fatalf("json rows->text = %q", got)
+	}
+	j.jsonKeyText.Set("订单号=order\n状态=status")
+	j.jsonMode.Set("rows")
+	a.jsonModeChanged(j)
+	if got := j.jsonFields.Peek(); len(got) != 2 || got[0] != "订单号" || got[1] != "状态" {
+		t.Fatalf("json text->rows fields = %#v", got)
+	}
+	if j.jsonKeys["订单号"] != "order" {
+		t.Fatalf("json text->rows key = %q", j.jsonKeys["订单号"])
+	}
+}
