@@ -361,6 +361,16 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX fl
 	if fieldsW < 110 {
 		fieldsW = 110
 	}
+	newW := rulesW * 0.22
+	if newW < 130 {
+		newW = 130
+	}
+	if newW > 190 {
+		newW = 190
+	}
+	if minRulesW := fieldsW + newW + 300 + 20; rulesW < minRulesW {
+		rulesW = minRulesW
+	}
 	pageW = sideW*2 + rulesW + 40
 	scrollX = sideW + 10
 	return
@@ -378,13 +388,12 @@ func (a *App) scrollToTab() {
 // rules, and the resulting field list.
 func (a *App) rulesWorkspace(fieldsW, rulesW float32) {
 	newW := rulesW * 0.22
-	if newW < 140 {
-		newW = 140
+	if newW < 130 {
+		newW = 130
 	}
 	if newW > 190 {
 		newW = 190
 	}
-	showNew := rulesW-fieldsW-newW-20 >= 260
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
 		ui.Box().Style(s.Width(fieldsW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 			a.fieldsPanel()
@@ -392,10 +401,8 @@ func (a *App) rulesWorkspace(fieldsW, rulesW float32) {
 		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 			a.rulesPanel()
 		})
-		ui.Show(func() bool { return showNew }, func() {
-			ui.Box().Style(s.Width(newW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-				a.newFieldsPanel()
-			})
+		ui.Box().Style(s.Width(newW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+			a.newFieldsPanel()
 		})
 	})
 }

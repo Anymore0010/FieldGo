@@ -154,12 +154,14 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 	}
 }
 
-func TestNewTableFieldsPanelHidesOnNarrow(t *testing.T) {
+func TestNewTableFieldsPanelAlwaysVisible(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
-	tt := ui.NewTester(a.View, 700, 700)
-	tt.Frame()
-	if tt.HasText("新表字段") {
-		t.Fatal("new table fields panel should hide on a narrow page")
+	for _, w := range []int{700, 360} {
+		tt := ui.NewTester(a.View, float32(w), 700)
+		tt.Frame()
+		if !tt.HasText("新表字段") {
+			t.Fatalf("%d: new table fields panel missing", w)
+		}
 	}
 }
