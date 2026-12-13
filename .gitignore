@@ -13,3 +13,5 @@ mygo_windows_*.syso
 /settings-*.png
 /dark.png
 /exe-icon.png
+/preview*.png
+/menu.png

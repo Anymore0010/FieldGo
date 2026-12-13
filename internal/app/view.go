@@ -72,16 +72,19 @@ var (
 	)
 	panelStyle = s.Of(
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Radius(8), s.Overflow(s.Clip),
+		s.Radius(11), s.Overflow(s.Clip),
 	)
-	panelHeadStyle = s.Of(s.Padding(10, 12), s.Gap(8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	mutedStyle     = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-	hintStyle      = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
-	monoStyle      = s.Of(s.Font("Cascadia Mono"), s.FontSize(11.5))
-	cardStyle      = s.Of(
-		s.Padding(12), s.Gap(8),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Radius(7),
+	panelHeadStyle = s.Of(s.Padding(11, 14), s.Gap(8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	statTileStyle  = s.Of(
+		s.Padding(4, 8), s.Radius(8), s.MinWidth(52), s.Background(s.Palette.SurfaceHover),
+	)
+	mutedStyle = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+	hintStyle  = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+	monoStyle  = s.Of(s.Font("Cascadia Mono"), s.FontSize(11.5))
+	cardStyle  = s.Of(
+		s.Padding(13), s.Gap(8),
+		s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.SurfaceHover),
+		s.Radius(9),
 	)
 	inputStyle   = s.Of(s.Height(30), s.FontSize(12), s.Padding(4, 8))
 	iconBtnStyle = s.Of(
@@ -378,7 +381,7 @@ func (a *App) rulesWorkspace(fieldsW float32) {
 func (a *App) sourcePanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(7)).Children(func() {
-			ui.Text("原表").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+			ui.Text("原表").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			a.countBadge(func() int {
 				t := a.table.Get()
 				if t == nil {
@@ -457,7 +460,7 @@ func (a *App) fieldsPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(panelHeadStyle).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
-				ui.Text("源字段").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+				ui.Text("源字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 				a.countBadge(func() int { return len(a.table.Get().Fields) })
 			})
 			ui.TextInput(a.query).Placeholder("搜索字段").Label("搜索字段").Style(inputStyle)
@@ -517,7 +520,7 @@ func (a *App) fieldRow(f converter.Field) {
 		return fmt.Sprintf("%s · 第 %d 列 · 被 %d 条规则引用", f.Name, f.Column+1, usage())
 	}).Children(func() {
 		ui.Box().Style(
-			s.Width(24), s.Height(20), s.Radius(4), s.Background(s.Palette.SurfaceHover),
+			s.Width(26), s.Height(22), s.Radius(6), s.Background(typeColor(f.Type).Alpha(0.13)),
 			s.Align(s.Center), s.Justify(s.Center),
 		).Children(func() {
 			ui.Text(typeGlyph(f.Type)).Style(s.FontSize(9.5), s.FontWeight(s.Semibold), s.TextColor(typeColor(f.Type)))
@@ -565,7 +568,7 @@ func typeColor(t converter.ValueType) s.Color {
 func (a *App) rulesPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center)).Children(func() {
-			ui.Text("转换规则").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			a.countBadge(func() int { return len(a.rules.Get()) })
 			ui.Spacer()
 			ui.Button("").Label("添加转换字段").Style(iconBtnStyle).Tooltip("添加转换字段").OnClick(a.AddRule).Children(func() {
@@ -793,7 +796,7 @@ func (a *App) previewPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Text("实时预览").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+				ui.Text("实时预览").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 				ui.Text(func() string {
 					p := a.preview.Get()
 					if p == nil {
@@ -805,35 +808,38 @@ func (a *App) previewPanel() {
 					return fmt.Sprintf("全部 %d 行", p.TotalRows)
 				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
-			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-				a.stat(func() string {
-					t := a.table.Get()
-					if t == nil {
-						return "0"
-					}
-					return strconv.Itoa(len(t.Rows))
-				}, "数据行")
-				a.stat(func() string {
-					p := a.preview.Get()
-					if p == nil {
-						return "0"
-					}
-					return strconv.Itoa(p.RuleCount)
-				}, "输出字段")
-				a.stat(func() string {
-					p := a.preview.Get()
-					if p == nil {
-						return "0"
-					}
-					return strconv.Itoa(p.Issues)
-				}, "校验问题")
-				a.stat(func() string {
-					p := a.preview.Get()
-					if p == nil {
-						return "100%"
-					}
-					return strconv.Itoa(p.Success) + "%"
-				}, "通过率")
+			size := a.c.Size()
+			ui.Show(func() bool { return size.Get().Width >= 560 }, func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					a.stat(func() string {
+						t := a.table.Get()
+						if t == nil {
+							return "0"
+						}
+						return strconv.Itoa(len(t.Rows))
+					}, "数据行")
+					a.stat(func() string {
+						p := a.preview.Get()
+						if p == nil {
+							return "0"
+						}
+						return strconv.Itoa(p.RuleCount)
+					}, "输出字段")
+					a.stat(func() string {
+						p := a.preview.Get()
+						if p == nil {
+							return "0"
+						}
+						return strconv.Itoa(p.Issues)
+					}, "校验问题")
+					a.stat(func() string {
+						p := a.preview.Get()
+						if p == nil {
+							return "100%"
+						}
+						return strconv.Itoa(p.Success) + "%"
+					}, "通过率")
+				})
 			})
 			ui.Spacer()
 			ui.Checkbox(a.showOrig, "对比原值").Style(s.FontSize(11.5), s.NoWrap(true))
@@ -846,9 +852,9 @@ func (a *App) previewPanel() {
 }
 
 func (a *App) stat(value func() string, label string) {
-	ui.Column().Style(s.Gap(0), s.MinWidth(44)).Children(func() {
-		ui.Text(value).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true))
-		ui.Text(label).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+	ui.Column().Style(statTileStyle, s.Gap(0)).Children(func() {
+		ui.Text(value).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(9.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 	})
 }
 
