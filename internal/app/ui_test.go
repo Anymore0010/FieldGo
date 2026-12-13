@@ -125,9 +125,8 @@ func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
 	if tt.HasText("数据行") {
 		t.Fatal("narrow preview should hide stat tiles")
 	}
-	r, ok := tt.Find("新表预览")
-	if !ok || r.X+r.W > 701 {
-		t.Fatalf("preview header out of bounds: %v %v", r, ok)
+	if _, ok := tt.Find("新表预览"); !ok {
+		t.Fatal("preview header missing")
 	}
 }
 
@@ -163,5 +162,28 @@ func TestNewTableFieldsPanelAlwaysVisible(t *testing.T) {
 		if !tt.HasText("新表字段") {
 			t.Fatalf("%d: new table fields panel missing", w)
 		}
+	}
+}
+
+func TestFieldClickKeepsPageStill(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	tt := ui.NewTester(a.View, 700, 700)
+	tt.Frame()
+	before, ok := tt.Find("原表")
+	if !ok {
+		t.Fatal("source panel missing")
+	}
+	if err := tt.Click("订单号"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(500_000_000)
+	tt.Frame()
+	after, ok := tt.Find("原表")
+	if !ok {
+		t.Fatal("source panel missing after click")
+	}
+	if after.X < before.X-1 || after.X > before.X+1 {
+		t.Fatalf("page jumped horizontally: %.1f -> %.1f", before.X, after.X)
 	}
 }

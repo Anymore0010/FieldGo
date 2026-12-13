@@ -702,7 +702,7 @@ func (a *App) SetActiveSource(name string) {
 	a.activeSource.Set(name)
 	for _, m := range a.rules.Peek() {
 		if m.usesField(name) && m.cardSet {
-			m.card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &ui.Smooth})
+			m.card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &ui.Smooth, NearestContainer: true})
 			break
 		}
 	}

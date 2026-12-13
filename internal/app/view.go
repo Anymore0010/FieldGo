@@ -362,11 +362,11 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX fl
 		fieldsW = 110
 	}
 	newW := rulesW * 0.22
-	if newW < 130 {
-		newW = 130
+	if newW < 180 {
+		newW = 180
 	}
-	if newW > 190 {
-		newW = 190
+	if newW > 220 {
+		newW = 220
 	}
 	if minRulesW := fieldsW + newW + 300 + 20; rulesW < minRulesW {
 		rulesW = minRulesW
@@ -388,11 +388,11 @@ func (a *App) scrollToTab() {
 // rules, and the resulting field list.
 func (a *App) rulesWorkspace(fieldsW, rulesW float32) {
 	newW := rulesW * 0.22
-	if newW < 130 {
-		newW = 130
+	if newW < 180 {
+		newW = 180
 	}
-	if newW > 190 {
-		newW = 190
+	if newW > 220 {
+		newW = 220
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
 		ui.Box().Style(s.Width(fieldsW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
@@ -402,70 +402,100 @@ func (a *App) rulesWorkspace(fieldsW, rulesW float32) {
 			a.rulesPanel()
 		})
 		ui.Box().Style(s.Width(newW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-			a.newFieldsPanel()
+			a.newFieldsPanel(newW)
 		})
 	})
 }
 
-func (a *App) newFieldsPanel() {
+func (a *App) newFieldsPanel(width float32) {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Row().Style(panelHeadStyle, s.Align(s.Center)).Children(func() {
-			ui.Text("新表字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Text("新表字段").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.NoWrap(true))
 			a.countBadge(func() int { return len(a.rules.Get()) })
 			ui.Spacer()
+			ui.Text("点行定位").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		})
-		ui.ScrollView().Style(s.Padding(8), s.Gap(3), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
-				a.newFieldRow(m)
+		ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
+			ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text("还没有新表字段").Style(hintStyle)
 			})
-			ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
-				ui.Box().Style(s.Padding(16), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Text("还没有新表字段").Style(hintStyle)
-				})
+		})
+		ui.Show(func() bool { return len(a.rules.Get()) > 0 }, func() {
+			ui.DynamicOn(a.layout.Get, func(_ int) {
+				a.newFieldsTable(width)
 			})
 		})
 	})
 }
 
-func (a *App) newFieldRow(m *RuleModel) {
-	label := func() string {
-		v := strings.TrimSpace(m.target.Get())
-		if v == "" {
-			return "未命名"
-		}
-		return strings.ReplaceAll(v, "\n", " ")
+func (a *App) newFieldsTable(width float32) {
+	rules := a.rules.Peek()
+	if len(rules) == 0 {
+		return
 	}
-	ui.Button("").Label("定位到规则："+label()).Style(s.Width(s.Fill), s.Padding(4, 7), s.Background(s.Transparent), s.BorderWidth(0), s.Radius(6), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).Style(s.Dynamic(func() s.Attr {
-		if a.activeRule.Get() == m.id {
-			return s.Of(s.Background(s.Palette.Selection))
-		}
-		return s.Of()
-	})).OnClick(func() {
+	items := append([]*RuleModel(nil), rules...)
+	fieldW := width * 0.46
+	typeW := width - 36 - fieldW
+	if typeW < 44 {
+		typeW = 44
+		fieldW = width - 36 - typeW
+	}
+	if fieldW < 56 {
+		fieldW = 56
+	}
+	if fieldW > 120 {
+		fieldW = 120
+	}
+	cols := []ui.TableColumn{
+		{Title: "#", Width: 36, RowHeader: true, Fixed: true, Frozen: true},
+		{Title: "字段", ID: "field", Width: fieldW, MinWidth: 56},
+		{Title: "类型", ID: "type", Width: typeW, MinWidth: 44},
+	}
+	click := func(m *RuleModel) {
 		a.activeRule.Set(m.id)
 		a.focusRule(m)
-	}).Children(func() {
-		ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(18))
-		ui.Text(label).Style(s.FontSize(11.5), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).Tooltip(func() string {
-			v := strings.TrimSpace(m.target.Get())
-			if v == "" {
-				return "未命名"
-			}
-			return v
-		})
-		ui.Text(func() string {
+	}
+	ui.Table(items, func(m *RuleModel) string { return m.id }, cols, func(m *RuleModel, col int) {
+		if col == 0 {
+			ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
+			return
+		}
+		label := strings.TrimSpace(m.target.Get())
+		if label == "" {
+			label = "未命名"
+		}
+		display := strings.ReplaceAll(label, "\n", " ")
+		if col == 2 {
 			if m.transform.Get() == string(converter.TransformJSON) {
-				return "JSON"
+				display = "JSON"
+			} else {
+				display = typeName(m.typ.Get())
 			}
-			return typeName(m.typ.Get())
-		}).Style(s.FontSize(9.5), s.TextColor(s.Palette.TextMuted), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.SurfaceHover), s.NoWrap(true))
-	})
+		}
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Start)).OnClick(func() {
+			click(m)
+		}).Children(func() {
+			if col == 2 {
+				ui.Text(func() string {
+					if m.transform.Get() == string(converter.TransformJSON) {
+						return "JSON"
+					}
+					return typeName(m.typ.Get())
+				}).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				return
+			}
+			ui.Text(display).Style(s.FontSize(11.5), s.SingleLine(true)).Tooltip(label)
+		})
+	}).RowHeight(32).VirtualColumns().RowLabel(func(m *RuleModel) string {
+		return "新表字段 " + m.target.Get()
+	}).Label("新表字段").Style(s.Width(s.Fill), s.Grow(1))
 }
 
 func (a *App) focusRule(m *RuleModel) {
 	if !m.cardSet {
 		return
 	}
-	m.card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &ui.Smooth})
+	m.card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &ui.Smooth, NearestContainer: true})
 }
 
 // sourcePanel shows the imported table as it is, for reference while mapping.
