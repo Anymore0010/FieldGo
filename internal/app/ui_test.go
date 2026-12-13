@@ -153,7 +153,7 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 	loadTestSample(a)
 	target := "会话uid\n(同一组会话uid相同)"
 	a.setRules([]converter.Rule{{
-		ID: "x1", Source: "订单号", Target: target, Transform: converter.TransformNone, Type: converter.TypeText,
+		ID: "x1", Source: "订单号", Target: target, Transform: converter.TransformNone,
 	}})
 	a.refresh()
 	tt := ui.NewTester(a.View, 1400, 800)
@@ -190,7 +190,7 @@ func TestFieldClickKeepsPageStill(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 700, 700)
 	tt.Frame()
-	before, ok := tt.Find("原表")
+	before, ok := tt.Find("源表字段")
 	if !ok {
 		t.Fatal("source panel missing")
 	}
@@ -199,7 +199,7 @@ func TestFieldClickKeepsPageStill(t *testing.T) {
 	}
 	tt.Advance(500_000_000)
 	tt.Frame()
-	after, ok := tt.Find("原表")
+	after, ok := tt.Find("源表字段")
 	if !ok {
 		t.Fatal("source panel missing after click")
 	}
@@ -319,5 +319,82 @@ func TestRestoreMixedSchemaSkipsConfirm(t *testing.T) {
 	got := a.currentTable()
 	if len(got.Fields) != 2 || len(got.Rows) != 2 || got.Fields[1].Name != "b.score" {
 		t.Fatalf("restored mixed table = %+v", got)
+	}
+}
+
+func TestTabsFillWidth(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	left, ok := tt.Find("源表")
+	if !ok {
+		t.Fatal("源表 tab not found")
+	}
+	right, ok := tt.Find("新表")
+	if !ok {
+		t.Fatal("新表 tab not found")
+	}
+	if left.W < 690 || right.W < 690 {
+		t.Fatalf("tabs are not full width: left=%v right=%v", left, right)
+	}
+}
+
+func TestOutputTypeIsGoneAndCompareStyleShown(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	a.setRules([]converter.Rule{{
+		ID: "cmp", Source: "", Target: "比较结果", Transform: converter.TransformCompare,
+		Params: converter.Params{CompareExpr: "{订单号} == A-240703"},
+	}})
+	a.refresh()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if tt.HasText("输出类型") {
+		t.Fatal("output type control is still present")
+	}
+	if !tt.HasText("结果显示") {
+		t.Fatal("compare result style control is missing")
+	}
+}
+
+func TestExternalOpenButtonNeedsAFile(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if _, ok := tt.Find("用系统默认程序打开源表"); ok {
+		t.Fatal("external button should be hidden for the in-memory sample")
+	}
+
+	src := a.currentTable()
+	tbl := &converter.Table{
+		Name: src.Name, Fields: append([]converter.Field(nil), src.Fields...),
+		Rows: src.Rows, Format: src.Format, Path: filepath.Join(t.TempDir(), "source.csv"),
+	}
+	a.applyTable(tbl, converter.DefaultRules(tbl.Fields))
+	tt = ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if _, ok := tt.Find("用系统默认程序打开源表"); !ok {
+		t.Fatal("external button missing for a file-backed table")
+	}
+}
+
+func TestTransformOptionsAreRegularized(t *testing.T) {
+	want := []string{
+		"原样输出", "去首尾空白", "压缩空白", "大小写转换", "仅保留数字",
+		"数值清洗", "日期格式化", "值映射", "拆分字段", "合并两列",
+		"模板拼接", "固定值", "条件比较", "JSON 对象",
+	}
+	if len(transformIDs) != len(want) {
+		t.Fatalf("transform count = %d", len(transformIDs))
+	}
+	for i, id := range transformIDs {
+		if got := converter.TransformLabel(converter.Transform(id)); got != want[i] {
+			t.Fatalf("option %d = %q, want %q", i, got, want[i])
+		}
 	}
 }

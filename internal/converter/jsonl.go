@@ -282,8 +282,6 @@ func rowObject(rules []Rule, keys []string, cells []Cell) orderedObject {
 		switch {
 		case rules[i].Transform == TransformJSON && c.Object != nil:
 			val = c.Object
-		case c.Typed != nil && c.Err == "":
-			val = c.Typed
 		default:
 			val = c.Text
 		}

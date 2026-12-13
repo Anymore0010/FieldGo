@@ -176,12 +176,9 @@ func SaveXLSX(path string, runner *Runner, rows [][]string) (int, error) {
 			if c.Err != "" {
 				issues++
 			}
-			switch {
-			case c.Typed != nil && c.Err == "":
-				vals[i] = c.Typed
-			case strings.TrimSpace(c.Text) == "":
+			if strings.TrimSpace(c.Text) == "" {
 				vals[i] = nil
-			default:
+			} else {
 				vals[i] = c.Text
 			}
 			if n := float64(utf8.RuneCountInString(c.Text)); n > maxWidths[i] {

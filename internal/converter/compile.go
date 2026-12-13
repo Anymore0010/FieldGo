@@ -521,57 +521,8 @@ func (c *compiledRule) apply(row []string) Cell {
 		cell.Err = errMsg
 		return cell
 	}
-	if c.rule.Transform == TransformCompare {
-		cell.Text = val
-		return cell
-	}
-	text, typed, errMsg := coerce(val, c.rule.Type)
-	cell.Text, cell.Typed = text, typed
-	cell.Err = errMsg
+	cell.Text = val
 	return cell
-}
-
-func coerce(val string, typ ValueType) (string, any, string) {
-	if typ == TypeText || typ == "" {
-		return val, val, ""
-	}
-	if strings.TrimSpace(val) == "" {
-		return "", nil, ""
-	}
-	switch typ {
-	case TypeInteger:
-		n, ok := ParseNumber(val)
-		if !ok {
-			return val, nil, "无法转换为整数"
-		}
-		if math.Trunc(n) != n || n > math.MaxInt64 || n < math.MinInt64 {
-			return val, nil, "不是整数"
-		}
-		i := int64(n)
-		return strconv.FormatInt(i, 10), i, ""
-	case TypeNumber:
-		n, ok := ParseNumber(val)
-		if !ok {
-			return val, nil, "无法转换为小数"
-		}
-		return FormatNumber(n), n, ""
-	case TypeDate:
-		d, ok := ParseDate(val)
-		if !ok {
-			return val, nil, "无法识别为日期"
-		}
-		return FormatDate(d, "YYYY-MM-DD"), FormatDate(d, "YYYY-MM-DD"), ""
-	case TypeBoolean:
-		b, ok := ParseBool(val)
-		if !ok {
-			return val, nil, "无法转换为布尔"
-		}
-		if b {
-			return "true", true, ""
-		}
-		return "false", false, ""
-	}
-	return val, val, ""
 }
 
 func (c *compiledRule) compareValue(row []string) string {
@@ -613,16 +564,24 @@ func (c *compiledRule) compareValue(row []string) string {
 			}
 		}
 	}
+	trueText, falseText := compareLabels(c.rule.Params.CompareStyle)
 	if ok {
-		if c.rule.Params.TrueText != "" {
-			return c.rule.Params.TrueText
-		}
-		return "是"
+		return trueText
 	}
-	if c.rule.Params.FalseText != "" {
-		return c.rule.Params.FalseText
+	return falseText
+}
+
+func compareLabels(style string) (string, string) {
+	switch style {
+	case "en":
+		return "True", "False"
+	case "10":
+		return "1", "0"
+	case "zhen":
+		return "真", "假"
+	default:
+		return "是", "否"
 	}
-	return "否"
 }
 
 func (c *compiledRule) jsonValue(row []string) (any, string, error) {

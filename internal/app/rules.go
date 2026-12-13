@@ -20,19 +20,17 @@ type RuleModel struct {
 	secondary *ui.Signal[string]
 	transform *ui.Signal[string]
 	target    *ui.Signal[string]
-	typ       *ui.Signal[string]
 
-	caseMode  *ui.Signal[string]
-	dateFmt   *ui.Signal[string]
-	mapping   *ui.Signal[string]
-	delim     *ui.Signal[string]
-	splitIdx  *ui.Signal[string]
-	sep       *ui.Signal[string]
-	tmpl      *ui.Signal[string]
-	constant  *ui.Signal[string]
-	compare   *ui.Signal[string]
-	trueText  *ui.Signal[string]
-	falseText *ui.Signal[string]
+	caseMode     *ui.Signal[string]
+	dateFmt      *ui.Signal[string]
+	mapping      *ui.Signal[string]
+	delim        *ui.Signal[string]
+	splitIdx     *ui.Signal[string]
+	sep          *ui.Signal[string]
+	tmpl         *ui.Signal[string]
+	constant     *ui.Signal[string]
+	compare      *ui.Signal[string]
+	compareStyle *ui.Signal[string]
 
 	jsonFields  *ui.Signal[[]string]
 	jsonMapping *ui.Signal[string]
@@ -49,35 +47,30 @@ func newRuleModel(a *App, r converter.Rule, fields []converter.Field) *RuleModel
 	if r.ID == "" {
 		r.ID = a.nextID()
 	}
-	if r.Type == "" {
-		r.Type = converter.TypeText
-	}
 	if r.Transform == "" {
 		r.Transform = converter.TransformNone
 	}
 	m := &RuleModel{
-		id:          r.ID,
-		source:      ui.NewSignal(r.Source),
-		secondary:   ui.NewSignal(r.Secondary),
-		transform:   ui.NewSignal(string(r.Transform)),
-		target:      ui.NewSignal(r.Target),
-		typ:         ui.NewSignal(string(r.Type)),
-		caseMode:    ui.NewSignal(defaultString(r.Params.CaseMode, "upper")),
-		dateFmt:     ui.NewSignal(defaultString(r.Params.DateFormat, "YYYY-MM-DD")),
-		mapping:     ui.NewSignal(r.Params.Mapping),
-		delim:       ui.NewSignal(defaultString(r.Params.Delimiter, ",")),
-		splitIdx:    ui.NewSignal(strconv.Itoa(maxInt(r.Params.SplitIndex, 0))),
-		sep:         ui.NewSignal(defaultString(r.Params.Separator, " · ")),
-		tmpl:        ui.NewSignal(r.Params.Template),
-		constant:    ui.NewSignal(r.Params.Constant),
-		compare:     ui.NewSignal(r.Params.CompareExpr),
-		trueText:    ui.NewSignal(r.Params.TrueText),
-		falseText:   ui.NewSignal(r.Params.FalseText),
-		jsonFields:  ui.NewSignalFunc(append([]string(nil), r.Params.JSONFields...), equalStrings),
-		jsonMapping: ui.NewSignal(r.Params.JSONMapping),
-		jsonIndent:  ui.NewSignal(jsonIndentString(r.Params.JSONIndent)),
-		parseJSON:   ui.NewSignal(r.Params.ParseJSON),
-		autoTarget:  r.Source != "" && (r.Target == "" || r.Target == r.Source),
+		id:           r.ID,
+		source:       ui.NewSignal(r.Source),
+		secondary:    ui.NewSignal(r.Secondary),
+		transform:    ui.NewSignal(string(r.Transform)),
+		target:       ui.NewSignal(r.Target),
+		caseMode:     ui.NewSignal(defaultString(r.Params.CaseMode, "upper")),
+		dateFmt:      ui.NewSignal(defaultString(r.Params.DateFormat, "YYYY-MM-DD")),
+		mapping:      ui.NewSignal(r.Params.Mapping),
+		delim:        ui.NewSignal(defaultString(r.Params.Delimiter, ",")),
+		splitIdx:     ui.NewSignal(strconv.Itoa(maxInt(r.Params.SplitIndex, 0))),
+		sep:          ui.NewSignal(defaultString(r.Params.Separator, " · ")),
+		tmpl:         ui.NewSignal(r.Params.Template),
+		constant:     ui.NewSignal(r.Params.Constant),
+		compare:      ui.NewSignal(r.Params.CompareExpr),
+		compareStyle: ui.NewSignal(defaultString(r.Params.CompareStyle, "zh")),
+		jsonFields:   ui.NewSignalFunc(append([]string(nil), r.Params.JSONFields...), equalStrings),
+		jsonMapping:  ui.NewSignal(r.Params.JSONMapping),
+		jsonIndent:   ui.NewSignal(jsonIndentString(r.Params.JSONIndent)),
+		parseJSON:    ui.NewSignal(r.Params.ParseJSON),
+		autoTarget:   r.Source != "" && (r.Target == "" || r.Target == r.Source),
 	}
 	if len(r.Params.JSONFields) == 0 && r.Transform == converter.TransformJSON {
 		names := make([]string, len(fields))
@@ -136,24 +129,22 @@ func (m *RuleModel) toConverter() converter.Rule {
 		Source:    m.source.Peek(),
 		Secondary: m.secondary.Peek(),
 		Target:    m.target.Peek(),
-		Type:      converter.ValueType(m.typ.Peek()),
 		Transform: converter.Transform(m.transform.Peek()),
 		Params: converter.Params{
-			CaseMode:    m.caseMode.Peek(),
-			DateFormat:  m.dateFmt.Peek(),
-			Mapping:     m.mapping.Peek(),
-			Delimiter:   m.delim.Peek(),
-			SplitIndex:  idx,
-			Separator:   m.sep.Peek(),
-			Template:    m.tmpl.Peek(),
-			Constant:    m.constant.Peek(),
-			CompareExpr: m.compare.Peek(),
-			TrueText:    m.trueText.Peek(),
-			FalseText:   m.falseText.Peek(),
-			JSONFields:  append([]string(nil), m.jsonFields.Peek()...),
-			JSONMapping: m.jsonMapping.Peek(),
-			JSONIndent:  indent,
-			ParseJSON:   m.parseJSON.Peek(),
+			CaseMode:     m.caseMode.Peek(),
+			DateFormat:   m.dateFmt.Peek(),
+			Mapping:      m.mapping.Peek(),
+			Delimiter:    m.delim.Peek(),
+			SplitIndex:   idx,
+			Separator:    m.sep.Peek(),
+			Template:     m.tmpl.Peek(),
+			Constant:     m.constant.Peek(),
+			CompareExpr:  m.compare.Peek(),
+			CompareStyle: m.compareStyle.Peek(),
+			JSONFields:   append([]string(nil), m.jsonFields.Peek()...),
+			JSONMapping:  m.jsonMapping.Peek(),
+			JSONIndent:   indent,
+			ParseJSON:    m.parseJSON.Peek(),
 		},
 	}
 }

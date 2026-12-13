@@ -86,7 +86,7 @@ func TestJSONL(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.jsonl")
-	rules := []Rule{{Source: "b", Target: "n", Type: TypeInteger}, {Source: "a", Target: "text"}}
+	rules := []Rule{{Source: "b", Target: "n"}, {Source: "a", Target: "text"}}
 	if _, err := SaveJSONL(path, Compile(tbl.Fields, rules), tbl.Rows); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestJSONL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `"n":1`) || !strings.Contains(string(data), `"text":"x"`) {
+	if !strings.Contains(string(data), `"n":"1"`) || !strings.Contains(string(data), `"text":"x"`) {
 		t.Fatalf("jsonl = %s", data)
 	}
 }
@@ -105,7 +105,7 @@ func TestExcelRoundtrip(t *testing.T) {
 	path := filepath.Join(dir, "out.xlsx")
 	rules := []Rule{
 		{Source: "name", Target: "name"},
-		{Source: "amount", Target: "amount", Type: TypeNumber},
+		{Source: "amount", Target: "amount", Transform: TransformNumber},
 	}
 	if _, err := SaveXLSX(path, Compile(tbl.Fields, rules), tbl.Rows); err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestJSONKeepsAngleBrackets(t *testing.T) {
 
 func TestEmptySourceColumn(t *testing.T) {
 	fields := []Field{{Name: "a", Column: 0}}
-	rules := []Rule{{Source: "", Target: "空列", Transform: TransformNone, Type: TypeText}}
+	rules := []Rule{{Source: "", Target: "空列", Transform: TransformNone}}
 	p := Compile(fields, rules).Preview([][]string{{"x"}}, 1)
 	if p.Issues != 0 || p.Rows[0][0].Text != "" {
 		t.Fatalf("empty column = %+v issues=%d", p.Rows[0][0], p.Issues)
@@ -235,5 +235,24 @@ func TestMergeTablesDifferentSchemaJoinsByRow(t *testing.T) {
 	}
 	if got.Rows[1][1] != "" || got.Rows[0][1] != "90" {
 		t.Fatalf("joined rows = %v", got.Rows)
+	}
+}
+
+func TestCompareResultStyles(t *testing.T) {
+	fields := []Field{{Name: "a", Column: 0}, {Name: "b", Column: 1}}
+	for style, want := range map[string]string{
+		"":     "是",
+		"zh":   "是",
+		"en":   "True",
+		"10":   "1",
+		"zhen": "真",
+	} {
+		rules := []Rule{{Source: "", Target: "cmp", Transform: TransformCompare, Params: Params{
+			CompareExpr: "{a}:{b} == x:y", CompareStyle: style,
+		}}}
+		got := Compile(fields, rules).ConvertRow([]string{"x", "y"})[0]
+		if got.Text != want {
+			t.Fatalf("style %q = %q, want %q", style, got.Text, want)
+		}
 	}
 }

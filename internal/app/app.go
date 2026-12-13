@@ -198,6 +198,35 @@ func (a *App) sampleAt(pos int) converter.Cell {
 	return p.Samples[pos]
 }
 
+// hasSourceFile reports whether there is a real file behind the current table.
+func (a *App) hasSourceFile() bool {
+	if len(a.sourcePaths) > 0 {
+		return true
+	}
+	t := a.table.Get()
+	return t != nil && t.Path != ""
+}
+
+// OpenSourceExternally opens the source workbook(s) in the system default app.
+func (a *App) OpenSourceExternally() {
+	paths := append([]string(nil), a.sourcePaths...)
+	if len(paths) == 0 {
+		if t := a.currentTable(); t != nil && t.Path != "" {
+			paths = append(paths, t.Path)
+		}
+	}
+	if len(paths) == 0 {
+		a.toastError("当前源表没有可打开的文件")
+		return
+	}
+	for _, p := range paths {
+		if err := mygo.Shell.OpenPath(p); err != nil {
+			a.toastError("无法打开源表：" + err.Error())
+			return
+		}
+	}
+}
+
 func (a *App) toast(text string) {
 	if a.c == nil {
 		return
@@ -652,7 +681,6 @@ func (a *App) AddRule() {
 		Source:    "",
 		Target:    name,
 		Transform: converter.TransformConstant,
-		Type:      converter.TypeText,
 	}
 	m := newRuleModel(a, r, t.Fields)
 	m.autoTarget = true
@@ -663,7 +691,6 @@ func (a *App) AddRule() {
 	a.rules.Set(models)
 	a.activeRule.Set(m.id)
 	a.layoutChanged()
-	a.tab.Set(0)
 	a.c.Post(func() {
 		if n := len(a.rules.Peek()); n > 0 {
 			if el := a.rules.Peek()[n-1].targetEl; el != nil {

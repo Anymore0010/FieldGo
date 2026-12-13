@@ -23,12 +23,12 @@ H-240721,江叙,132 3344 5566,2024/07/21 16:55,"1,150.00",已支付
 // CustomerSampleRules demonstrates the transforms in the first screen.
 func CustomerSampleRules() []Rule {
 	return []Rule{
-		{ID: "c1", Source: "订单号", Target: "订单号", Type: TypeText, Transform: TransformNone},
-		{ID: "c2", Source: "客户姓名", Target: "客户姓名", Type: TypeText, Transform: TransformTrim},
-		{ID: "c3", Source: "联系电话", Target: "手机号", Type: TypeText, Transform: TransformDigits},
-		{ID: "c4", Source: "下单时间", Target: "下单日期", Type: TypeDate, Transform: TransformDate, Params: Params{DateFormat: "YYYY-MM-DD"}},
-		{ID: "c5", Source: "金额", Target: "订单金额", Type: TypeNumber, Transform: TransformNumber},
-		{ID: "c6", Source: "状态", Target: "状态码", Type: TypeText, Transform: TransformMap, Params: Params{Mapping: "已支付=PAID\n待支付=PENDING\n已退款=REFUNDED"}},
-		{ID: "c7", Source: "", Target: "客户行 JSON", Type: TypeText, Transform: TransformJSON, Params: Params{JSONFields: []string{"订单号", "客户姓名", "下单时间"}, JSONIndent: 2}},
+		{ID: "c1", Source: "订单号", Target: "订单号", Transform: TransformNone},
+		{ID: "c2", Source: "客户姓名", Target: "客户姓名", Transform: TransformTrim},
+		{ID: "c3", Source: "联系电话", Target: "手机号", Transform: TransformDigits},
+		{ID: "c4", Source: "下单时间", Target: "下单日期", Transform: TransformDate, Params: Params{DateFormat: "YYYY-MM-DD"}},
+		{ID: "c5", Source: "金额", Target: "订单金额", Transform: TransformNumber},
+		{ID: "c6", Source: "状态", Target: "状态码", Transform: TransformMap, Params: Params{Mapping: "已支付=PAID\n待支付=PENDING\n已退款=REFUNDED"}},
+		{ID: "c7", Source: "", Target: "客户行 JSON", Transform: TransformJSON, Params: Params{JSONFields: []string{"订单号", "客户姓名", "下单时间"}, JSONIndent: 2}},
 	}
 }

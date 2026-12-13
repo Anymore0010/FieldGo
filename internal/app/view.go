@@ -13,22 +13,23 @@ import (
 )
 
 var (
-	iconGrid   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4" fill="currentColor"/></svg>`))
-	iconFile   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H7a1.7 1.7 0 0 0-1.7 1.7v14.6A1.7 1.7 0 0 0 7 21h10a1.7 1.7 0 0 0 1.7-1.7V8.7z"/><path d="M13 3v5.7h5.7"/></svg>`))
-	iconImport = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>`))
-	iconExport = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>`))
-	iconPlus   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`))
-	iconTrash  = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.6A1.6 1.6 0 0 1 11.1 4h1.8a1.6 1.6 0 0 1 1.6 1.6V7"/><path d="M6.6 7 7.5 19a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5L17.4 7"/><path d="M10.2 11v5.6M13.8 11v5.6"/></svg>`))
-	iconArrow  = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 7 5 5-5 5"/></svg>`))
-	iconCheck  = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="m8.3 12.3 2.5 2.4 4.9-5"/></svg>`))
-	iconSave   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4"/><path d="M8 20v-6h8v6"/></svg>`))
-	iconOpen   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h6l2 2h10v9H3z"/><path d="M3 10h18"/></svg>`))
-	iconMinus  = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 6h8"/></svg>`))
-	iconMax    = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`))
-	iconClose  = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4"/></svg>`))
-	iconGear   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.87 2.87-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.87-2.87.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1.1H3V9.9h.09A1.7 1.7 0 0 0 4.6 8.8a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.87-2.87.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.1-1.55V3h4v.09A1.7 1.7 0 0 0 15.2 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.87 2.87-.06.06A1.7 1.7 0 0 0 19.4 9c.18.6.6 1.1 1.2 1.3H21v4h-.09a1.7 1.7 0 0 0-1.51.7z"/></svg>`))
-	iconHelp   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.4 2.4 0 0 1 4.7.7c0 1.6-2.4 1.9-2.4 3.5"/><path d="M12 17.3h.01"/></svg>`))
-	iconWarn   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 21 19.6H3z"/><path d="M12 9.4v4.3"/><path d="M12 17.2h.01"/></svg>`))
+	iconGrid     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4" fill="currentColor"/></svg>`))
+	iconFile     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H7a1.7 1.7 0 0 0-1.7 1.7v14.6A1.7 1.7 0 0 0 7 21h10a1.7 1.7 0 0 0 1.7-1.7V8.7z"/><path d="M13 3v5.7h5.7"/></svg>`))
+	iconImport   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>`))
+	iconExport   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>`))
+	iconPlus     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`))
+	iconTrash    = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.6A1.6 1.6 0 0 1 11.1 4h1.8a1.6 1.6 0 0 1 1.6 1.6V7"/><path d="M6.6 7 7.5 19a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5L17.4 7"/><path d="M10.2 11v5.6M13.8 11v5.6"/></svg>`))
+	iconArrow    = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 7 5 5-5 5"/></svg>`))
+	iconCheck    = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="m8.3 12.3 2.5 2.4 4.9-5"/></svg>`))
+	iconSave     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4"/><path d="M8 20v-6h8v6"/></svg>`))
+	iconOpen     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h6l2 2h10v9H3z"/><path d="M3 10h18"/></svg>`))
+	iconMinus    = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 6h8"/></svg>`))
+	iconMax      = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`))
+	iconClose    = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4"/></svg>`))
+	iconExternal = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>`))
+	iconGear     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.87 2.87-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.87-2.87.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1.1H3V9.9h.09A1.7 1.7 0 0 0 4.6 8.8a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.87-2.87.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.1-1.55V3h4v.09A1.7 1.7 0 0 0 15.2 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.87 2.87-.06.06A1.7 1.7 0 0 0 19.4 9c.18.6.6 1.1 1.2 1.3H21v4h-.09a1.7 1.7 0 0 0-1.51.7z"/></svg>`))
+	iconHelp     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.4 2.4 0 0 1 4.7.7c0 1.6-2.4 1.9-2.4 3.5"/><path d="M12 17.3h.01"/></svg>`))
+	iconWarn     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 21 19.6H3z"/><path d="M12 9.4v4.3"/><path d="M12 17.2h.01"/></svg>`))
 
 	rootStyle = s.Of(
 		s.Width(s.Fill), s.Height(s.Fill),
@@ -46,6 +47,12 @@ var (
 	)
 	winBtnStyle = s.Of(
 		s.Width(46), s.Height(36), s.Padding(0), s.Radius(0),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+	)
+	externalBtnStyle = s.Of(
+		s.Width(22), s.Height(22), s.Padding(0), s.Radius(4),
 		s.Background(s.Transparent), s.BorderWidth(0),
 		s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
@@ -107,12 +114,11 @@ var (
 		string(converter.TransformCombine), string(converter.TransformTemplate), string(converter.TransformConstant),
 		string(converter.TransformCompare), string(converter.TransformJSON),
 	}
-	typeIDs     = []string{"text", "integer", "number", "date", "boolean"}
-	dateFormats = []string{"YYYY-MM-DD", "YYYY/MM/DD", "YYYY年MM月DD日", "YYYY-MM-DD HH:mm", "YYYY-MM-DD HH:mm:ss"}
+	dateFormats   = []string{"YYYY-MM-DD", "YYYY/MM/DD", "YYYY年MM月DD日", "YYYY-MM-DD HH:mm", "YYYY-MM-DD HH:mm:ss"}
+	compareStyles = []string{"zh", "en", "10", "zhen"}
 )
 
 func transformName(v string) string { return converter.TransformLabel(converter.Transform(v)) }
-func typeName(v string) string      { return converter.TypeLabel(converter.ValueType(v)) }
 
 // View builds the window. It runs once; signals update the pieces that change.
 func (a *App) View() {
@@ -233,15 +239,20 @@ func (a *App) titlebar() {
 					return t.Name
 				}).Style(s.FontSize(11.5), s.SingleLine(true), s.MaxWidth(220))
 			})
-			ui.Show(func() bool { return size.Get().Width >= 1000 && a.hasTable() }, func() {
-				ui.Text(func() string {
-					t := a.table.Get()
-					if t == nil {
-						return ""
-					}
-					return fmt.Sprintf("%d 行 × %d 列", len(t.Rows), len(t.Fields))
-				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+		})
+		ui.Show(a.hasSourceFile, func() {
+			ui.Button("").Label("用系统默认程序打开源表").Style(externalBtnStyle).Tooltip("用系统默认程序打开源表").OnClick(a.OpenSourceExternally).Children(func() {
+				ui.Icon(iconExternal).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 			})
+		})
+		ui.Show(func() bool { return size.Get().Width >= 1000 && a.hasTable() }, func() {
+			ui.Text(func() string {
+				t := a.table.Get()
+				if t == nil {
+					return ""
+				}
+				return fmt.Sprintf("%d 行 × %d 列", len(t.Rows), len(t.Fields))
+			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		})
 		ui.Spacer().DragWindow()
 		a.titleActions()
@@ -275,17 +286,6 @@ func (a *App) titleActions() {
 	size := a.c.Size()
 	wide := func() bool { return size.Get().Width >= 820 }
 	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Show(func() bool { return size.Get().Width >= 560 }, func() {
-			ui.MenuButton("规则", func(m *ui.Menu) {
-				m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
-				m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
-				m.Separator()
-				m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
-				m.Item("恢复默认规则").OnClick(a.ResetRules)
-				m.Separator()
-				m.Item("上次规则").OnClick(a.ApplySavedRules)
-			}).Disabled(a.busy).Style(titleBtnStyle)
-		})
 		ui.Show(wide, func() {
 			ui.Button("").Label("打开源表").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
 				ui.Icon(iconImport).Style(s.Width(14), s.Height(14))
@@ -307,11 +307,6 @@ func (a *App) titleActions() {
 			ui.Icon(iconGear).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Button("").Label("帮助").Style(titleIconBtnStyle).Tooltip("帮助").Menu(func(m *ui.Menu) {
-			if size.Peek().Width < 560 {
-				m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
-				m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
-				m.Separator()
-			}
 			m.Item("设置…").OnClick(func() { a.settingsOpen.Set(true) })
 			m.Separator()
 			m.Item("关于 FieldGo").OnClick(func() { a.aboutOpen.Set(true) })
@@ -323,10 +318,37 @@ func (a *App) titleActions() {
 }
 
 func (a *App) toolbar() {
-	ui.Row().Style(toolbarStyle).Children(func() {
-		ui.Tabs(a.tab, "原表", "新表").Style(s.Height(38), s.NoShrink(true))
-		ui.Spacer()
-		ui.Text("规则自动保存在应用数据中").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+	ui.Row().Style(toolbarStyle, s.Padding(0), s.Gap(0)).Children(func() {
+		a.tabButton("源表", 0)
+		a.tabButton("新表", 1)
+	})
+}
+
+// tabButton is a full-width half of the two-tab bar. The underline is a
+// separate Box so only the selected tab is accented.
+func (a *App) tabButton(label string, idx int) {
+	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+		ui.Button(label).Style(
+			s.Width(s.Fill), s.Height(36), s.Grow(1), s.Padding(0), s.Radius(0),
+			s.Background(s.Transparent), s.BorderWidth(0),
+			s.Align(s.Center), s.Justify(s.Center), s.FontSize(13),
+			s.TextColor(s.Palette.TextMuted),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+		).Style(s.Dynamic(func() s.Attr {
+			if a.tab.Get() == idx {
+				return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+			}
+			return s.Of()
+		})).OnClick(func() { a.tab.Set(idx) })
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(2),
+			s.Background(func() s.Color {
+				if a.tab.Get() == idx {
+					return s.Palette.Accent
+				}
+				return s.Transparent
+			}),
+		)
 	})
 }
 
@@ -493,24 +515,39 @@ func (a *App) newFieldList() {
 }
 
 func newFieldTypeLabel(m *RuleModel) string {
-	if m.transform.Get() == string(converter.TransformJSON) {
-		return "JSON"
-	}
-	return typeName(m.typ.Get())
+	return converter.TransformLabel(converter.Transform(m.transform.Get()))
 }
 
 func newFieldTypeGlyph(m *RuleModel) string {
-	if m.transform.Get() == string(converter.TransformJSON) {
+	switch converter.Transform(m.transform.Get()) {
+	case converter.TransformJSON:
 		return "{}"
+	case converter.TransformCompare:
+		return "✓"
+	case converter.TransformConstant:
+		return "＝"
+	case converter.TransformNumber:
+		return "#"
+	case converter.TransformDate:
+		return "日"
+	case converter.TransformTemplate:
+		return "{}"
+	default:
+		return "Aa"
 	}
-	return typeGlyph(converter.ValueType(m.typ.Get()))
 }
 
 func newFieldTypeColor(m *RuleModel) s.Color {
-	if m.transform.Get() == string(converter.TransformJSON) {
+	switch converter.Transform(m.transform.Get()) {
+	case converter.TransformJSON, converter.TransformNumber:
 		return s.Palette.Accent
+	case converter.TransformCompare:
+		return s.Palette.Success
+	case converter.TransformDate:
+		return s.Palette.Warning
+	default:
+		return s.Palette.TextMuted
 	}
-	return typeColor(converter.ValueType(m.typ.Get()))
 }
 
 func (a *App) newFieldRow(m *RuleModel) {
@@ -563,7 +600,7 @@ func (a *App) focusRule(m *RuleModel) {
 func (a *App) sourcePanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(7)).Children(func() {
-			ui.Text("原表").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			ui.Text("源表").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			a.countBadge(func() int {
 				t := a.table.Get()
 				if t == nil {
@@ -748,6 +785,19 @@ func typeGlyph(t converter.ValueType) string {
 	return "Aa"
 }
 
+func compareStyleLabel(v string) string {
+	switch v {
+	case "en":
+		return "True / False"
+	case "10":
+		return "1 / 0"
+	case "zhen":
+		return "真 / 假"
+	default:
+		return "是 / 否"
+	}
+}
+
 func typeColor(t converter.ValueType) s.Color {
 	switch t {
 	case converter.TypeInteger, converter.TypeNumber:
@@ -766,6 +816,15 @@ func (a *App) rulesPanel() {
 			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			a.countBadge(func() int { return len(a.rules.Get()) })
 			ui.Spacer()
+			ui.MenuButton("规则", func(m *ui.Menu) {
+				m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
+				m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
+				m.Separator()
+				m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
+				m.Item("恢复默认规则").OnClick(a.ResetRules)
+				m.Separator()
+				m.Item("上次规则").OnClick(a.ApplySavedRules)
+			}).Disabled(a.busy).Style(panelActionStyle)
 			ui.Button("").Label("新建空列").Style(panelActionStyle).Tooltip("新建一个空值输出列").OnClick(a.AddRule).Children(func() {
 				ui.Icon(iconPlus).Style(s.Width(13), s.Height(13))
 				ui.Text("新建空列")
@@ -841,9 +900,6 @@ func (a *App) ruleCard(m *RuleModel) {
 		})
 		ui.Show(func() bool { return !m.isJSON() }, func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("输出类型").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-				ui.SelectNamed(m.typ, typeIDs, typeName).Label("输出类型").
-					Style(inputStyle, s.Width(88)).OnChange(func() { a.layoutChanged() })
 				a.paramControls(m, names)
 			})
 		})
@@ -956,6 +1012,11 @@ func (a *App) paramBlocks(m *RuleModel) {
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCompare) }, func() {
 		ui.TextInput(m.compare).Placeholder("如 {service}:{intent} == {模型输出}").Label("比较表达式").
 			Style(inputStyle).OnChange(func() { a.cellsChanged() })
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("结果显示").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.SelectNamed(m.compareStyle, compareStyles, compareStyleLabel).Label("比较结果显示").
+				Style(inputStyle, s.Width(100)).OnChange(func() { a.cellsChanged() })
+		})
 	})
 }
 
@@ -968,7 +1029,7 @@ func (a *App) transformChanged(m *RuleModel, fields []converter.Field) {
 			m.target.Set("JSON")
 			m.autoTarget = false
 		case converter.TransformConstant:
-			m.target.Set("常量")
+			m.target.Set("固定值")
 			m.autoTarget = false
 		case converter.TransformCompare:
 			m.target.Set("比较结果")
@@ -1119,7 +1180,7 @@ func (a *App) previewTable() {
 		}
 		cols[i+1] = ui.TableColumn{Title: title, ID: m.id, Width: width, MinWidth: 88}
 	}
-	tb := ui.Table(items, func(i int) int { return i }, cols, func(i, col int) {
+	ui.Table(items, func(i int) int { return i }, cols, func(i, col int) {
 		if col == 0 {
 			ui.Text(strconv.Itoa(i+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
 			return
@@ -1164,17 +1225,6 @@ func (a *App) previewTable() {
 	}).RowHeight(34).VirtualColumns().RowLabel(func(i int) string {
 		return fmt.Sprintf("第 %d 行", i+1)
 	}).Label("转换结果预览").Style(s.Width(s.Fill), s.Grow(1))
-	tb.HeaderCell(func(cell ui.Element, col int) {
-		if col == 0 {
-			return
-		}
-		m := rules[col-1]
-		label := converter.TypeLabel(converter.ValueType(m.typ.Peek()))
-		if m.isJSONPeek() {
-			label = "JSON"
-		}
-		ui.Text(" · "+label).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-	})
 }
 
 func (a *App) issuesBox() {

@@ -83,21 +83,20 @@ const (
 // Params holds every transform's settings. A rule uses the ones its
 // Transform reads; the rest are ignored.
 type Params struct {
-	CaseMode    string   `json:"case_mode,omitempty"`    // upper | lower
-	DateFormat  string   `json:"date_format,omitempty"`  // YYYY-MM-DD, ...
-	Mapping     string   `json:"mapping,omitempty"`      // old=new lines (tab or comma also accepted)
-	Delimiter   string   `json:"delimiter,omitempty"`    // split delimiter
-	SplitIndex  int      `json:"split_index,omitempty"`  // 0-based split part
-	Separator   string   `json:"separator,omitempty"`    // combine separator
-	Template    string   `json:"template,omitempty"`     // text with {field} placeholders
-	Constant    string   `json:"constant,omitempty"`     // constant output
-	CompareExpr string   `json:"compare_expr,omitempty"` // {a}:{b} == {c}, for example
-	TrueText    string   `json:"true_text,omitempty"`    // compare result when true (default 是)
-	FalseText   string   `json:"false_text,omitempty"`   // compare result when false (default 否)
-	JSONFields  []string `json:"json_fields,omitempty"`  // json: selected source fields
-	JSONMapping string   `json:"json_mapping,omitempty"` // json: key=field lines; overrides JSONFields
-	JSONIndent  int      `json:"json_indent,omitempty"`  // json: 2 or 4
-	ParseJSON   bool     `json:"parse_json,omitempty"`   // json: parse values that are objects/arrays
+	CaseMode     string   `json:"case_mode,omitempty"`     // upper | lower
+	DateFormat   string   `json:"date_format,omitempty"`   // YYYY-MM-DD, ...
+	Mapping      string   `json:"mapping,omitempty"`       // old=new lines (tab or comma also accepted)
+	Delimiter    string   `json:"delimiter,omitempty"`     // split delimiter
+	SplitIndex   int      `json:"split_index,omitempty"`   // 0-based split part
+	Separator    string   `json:"separator,omitempty"`     // combine separator
+	Template     string   `json:"template,omitempty"`      // text with {field} placeholders
+	Constant     string   `json:"constant,omitempty"`      // constant output
+	CompareExpr  string   `json:"compare_expr,omitempty"`  // {a}:{b} == {c}, for example
+	CompareStyle string   `json:"compare_style,omitempty"` // zh (是/否), en (True/False), 10 (1/0), zhen (真/假)
+	JSONFields   []string `json:"json_fields,omitempty"`   // json: selected source fields
+	JSONMapping  string   `json:"json_mapping,omitempty"`  // json: key=field lines; overrides JSONFields
+	JSONIndent   int      `json:"json_indent,omitempty"`   // json: 2 or 4
+	ParseJSON    bool     `json:"parse_json,omitempty"`    // json: parse values that are objects/arrays
 }
 
 // Rule maps one source column to one output column.
@@ -106,7 +105,6 @@ type Rule struct {
 	Source    string    `json:"source,omitempty"`
 	Secondary string    `json:"secondary,omitempty"` // combine: the appended field
 	Target    string    `json:"target"`
-	Type      ValueType `json:"type,omitempty"`
 	Transform Transform `json:"transform,omitempty"`
 	Params    Params    `json:"params,omitempty"`
 }
@@ -121,11 +119,11 @@ func (r Rule) Clone() Rule {
 func TransformLabel(t Transform) string {
 	switch t {
 	case TransformTrim:
-		return "去空白"
+		return "去首尾空白"
 	case TransformCollapse:
 		return "压缩空白"
 	case TransformCase:
-		return "大小写"
+		return "大小写转换"
 	case TransformDigits:
 		return "仅保留数字"
 	case TransformNumber:
@@ -135,19 +133,19 @@ func TransformLabel(t Transform) string {
 	case TransformMap:
 		return "值映射"
 	case TransformSplit:
-		return "拆分"
+		return "拆分字段"
 	case TransformCombine:
-		return "合并字段"
+		return "合并两列"
 	case TransformTemplate:
 		return "模板拼接"
 	case TransformConstant:
-		return "常量"
+		return "固定值"
 	case TransformCompare:
-		return "比较"
+		return "条件比较"
 	case TransformJSON:
-		return "组合为 JSON"
+		return "JSON 对象"
 	default:
-		return "原样"
+		return "原样输出"
 	}
 }
 
@@ -183,7 +181,6 @@ type Cell struct {
 	Text   string // display and plain-text output
 	Raw    string // the source value, for "compare original"
 	Err    string // conversion problem; Text still holds a safe value
-	Typed  any    // int64, float64, bool or string, when coercion succeeded
 	Object any    // json transform: the object, for JSONL output
 }
 
@@ -237,7 +234,6 @@ func DefaultRules(fields []Field) []Rule {
 			ID:        fmt.Sprintf("r%d", f.Column+1),
 			Source:    f.Name,
 			Target:    f.Name,
-			Type:      TypeText,
 			Transform: TransformNone,
 		})
 	}
@@ -246,5 +242,5 @@ func DefaultRules(fields []Field) []Rule {
 
 // NewRule creates an empty rule for the window.
 func NewRule(id, source, target string) Rule {
-	return Rule{ID: id, Source: source, Target: target, Type: TypeText, Transform: TransformNone}
+	return Rule{ID: id, Source: source, Target: target, Transform: TransformNone}
 }
