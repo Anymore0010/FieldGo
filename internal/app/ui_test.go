@@ -64,6 +64,9 @@ func TestRuleMenuAndSettings(t *testing.T) {
 	if last.Source != "" || last.Target != "新字段" || last.Transform != converter.TransformConstant {
 		t.Fatalf("new empty column = %+v", last)
 	}
+	if !tt.HasText("新表字段") || !tt.HasText("新字段") {
+		t.Fatalf("new table fields panel missing: %v", tt.Texts())
+	}
 }
 
 func TestTitlebarFitsNarrow(t *testing.T) {
@@ -148,5 +151,15 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 	}
 	if !tt.HasText("生成方式") {
 		t.Fatal("rule card did not mount")
+	}
+}
+
+func TestNewTableFieldsPanelHidesOnNarrow(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	tt := ui.NewTester(a.View, 700, 700)
+	tt.Frame()
+	if tt.HasText("新表字段") {
+		t.Fatal("new table fields panel should hide on a narrow page")
 	}
 }

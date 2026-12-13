@@ -36,6 +36,7 @@ type App struct {
 
 	query        *ui.Signal[string]
 	activeSource *ui.Signal[string]
+	activeRule   *ui.Signal[string]
 	showOrig     *ui.Signal[bool]
 	busy         *ui.Signal[bool]
 	dropOver     *ui.Signal[bool]
@@ -71,6 +72,7 @@ func New() *App {
 		layout:        ui.NewSignal(1),
 		query:         ui.NewSignal(""),
 		activeSource:  ui.NewSignal(""),
+		activeRule:    ui.NewSignal(""),
 		showOrig:      ui.NewSignal(false),
 		busy:          ui.NewSignal(false),
 		dropOver:      ui.NewSignal(false),
@@ -635,6 +637,7 @@ func (a *App) AddRule() {
 		model.pos = i
 	}
 	a.rules.Set(models)
+	a.activeRule.Set(m.id)
 	a.layoutChanged()
 	a.tab.Set(0)
 	a.c.Post(func() {
@@ -663,6 +666,9 @@ func (a *App) uniqueOutputName(base string) string {
 }
 
 func (a *App) DeleteRule(id string) {
+	if a.activeRule.Peek() == id {
+		a.activeRule.Set("")
+	}
 	models := a.rules.Peek()
 	out := make([]*RuleModel, 0, len(models))
 	for _, m := range models {

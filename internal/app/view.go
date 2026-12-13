@@ -300,7 +300,7 @@ func (a *App) toolbar() {
 	})
 }
 
-// page is one continuous horizontal surface: 源表 | 输出字段 | 新表. The tabs
+// page is one continuous horizontal surface: 源表 | 源表字段/转换规则/新表字段 | 新表. The tabs
 // scroll to either side; the middle stays between them with a fixed width.
 func (a *App) page() {
 	ui.DynamicOn(func() int { return int(a.c.Size().Get().Width) }, func(_ int) {
@@ -317,7 +317,7 @@ func (a *App) page() {
 				).Children(func() {
 					ui.Box().Style(s.Width(sideW), s.Height(s.Fill), s.MinWidth(0)).Children(a.sourcePanel)
 					ui.Box().Style(s.Width(rulesW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-						a.rulesWorkspace(fieldsW)
+						a.rulesWorkspace(fieldsW, rulesW)
 					})
 					ui.Box().Style(s.Width(sideW), s.Height(s.Fill), s.MinWidth(0)).Children(a.previewPanel)
 				})
@@ -374,9 +374,17 @@ func (a *App) scrollToTab() {
 	a.pageEl.ScrollTo(x, 0, ui.Smooth)
 }
 
-// rulesWorkspace is the fixed middle pane: source fields on the left, rule
-// cards on the right.
-func (a *App) rulesWorkspace(fieldsW float32) {
+// rulesWorkspace is the fixed middle pane: source fields, transformation
+// rules, and the resulting field list.
+func (a *App) rulesWorkspace(fieldsW, rulesW float32) {
+	newW := rulesW * 0.22
+	if newW < 140 {
+		newW = 140
+	}
+	if newW > 190 {
+		newW = 190
+	}
+	showNew := rulesW-fieldsW-newW-20 >= 260
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
 		ui.Box().Style(s.Width(fieldsW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 			a.fieldsPanel()
@@ -384,7 +392,73 @@ func (a *App) rulesWorkspace(fieldsW float32) {
 		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 			a.rulesPanel()
 		})
+		ui.Show(func() bool { return showNew }, func() {
+			ui.Box().Style(s.Width(newW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+				a.newFieldsPanel()
+			})
+		})
 	})
+}
+
+func (a *App) newFieldsPanel() {
+	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(panelHeadStyle, s.Align(s.Center)).Children(func() {
+			ui.Text("新表字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			a.countBadge(func() int { return len(a.rules.Get()) })
+			ui.Spacer()
+		})
+		ui.ScrollView().Style(s.Padding(8), s.Gap(3), s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
+				a.newFieldRow(m)
+			})
+			ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
+				ui.Box().Style(s.Padding(16), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text("还没有新表字段").Style(hintStyle)
+				})
+			})
+		})
+	})
+}
+
+func (a *App) newFieldRow(m *RuleModel) {
+	label := func() string {
+		v := strings.TrimSpace(m.target.Get())
+		if v == "" {
+			return "未命名"
+		}
+		return strings.ReplaceAll(v, "\n", " ")
+	}
+	ui.Button("").Label("定位到规则："+label()).Style(s.Width(s.Fill), s.Padding(4, 7), s.Background(s.Transparent), s.BorderWidth(0), s.Radius(6), s.Justify(s.Start), s.Hover(s.Background(s.Palette.SurfaceHover))).Style(s.Dynamic(func() s.Attr {
+		if a.activeRule.Get() == m.id {
+			return s.Of(s.Background(s.Palette.Selection))
+		}
+		return s.Of()
+	})).OnClick(func() {
+		a.activeRule.Set(m.id)
+		a.focusRule(m)
+	}).Children(func() {
+		ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(18))
+		ui.Text(label).Style(s.FontSize(11.5), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).Tooltip(func() string {
+			v := strings.TrimSpace(m.target.Get())
+			if v == "" {
+				return "未命名"
+			}
+			return v
+		})
+		ui.Text(func() string {
+			if m.transform.Get() == string(converter.TransformJSON) {
+				return "JSON"
+			}
+			return typeName(m.typ.Get())
+		}).Style(s.FontSize(9.5), s.TextColor(s.Palette.TextMuted), s.Padding(1, 5), s.Radius(4), s.Background(s.Palette.SurfaceHover), s.NoWrap(true))
+	})
+}
+
+func (a *App) focusRule(m *RuleModel) {
+	if !m.cardSet {
+		return
+	}
+	m.card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center, Animation: &ui.Smooth})
 }
 
 // sourcePanel shows the imported table as it is, for reference while mapping.
@@ -591,7 +665,7 @@ func typeColor(t converter.ValueType) s.Color {
 func (a *App) rulesPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center)).Children(func() {
-			ui.Text("输出字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			a.countBadge(func() int { return len(a.rules.Get()) })
 			ui.Spacer()
 			ui.Button("").Label("新建空列").Style(panelActionStyle).Tooltip("新建一个空值输出列").OnClick(a.AddRule).Children(func() {
@@ -606,7 +680,7 @@ func (a *App) rulesPanel() {
 			ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
 				ui.Box().Style(s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-						ui.Text("还没有输出字段").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+						ui.Text("还没有转换规则").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 						ui.Text("点右上角「新建空列」，再从源字段中选择数据").Style(hintStyle)
 					})
 				})
@@ -625,7 +699,7 @@ func (a *App) ruleCard(m *RuleModel) {
 	card := ui.Column().Style(cardStyle)
 	card.Style(s.Dynamic(func() s.Attr {
 		active := a.activeSource.Get()
-		if active != "" && m.usesField(active) {
+		if a.activeRule.Get() == m.id || (active != "" && m.usesField(active)) {
 			return s.Of(s.BorderColor(s.Palette.Accent))
 		}
 		return s.Of()
@@ -872,7 +946,7 @@ func (a *App) previewPanel() {
 							return "0"
 						}
 						return strconv.Itoa(p.RuleCount)
-					}, "输出字段")
+					}, "新表字段")
 					a.stat(func() string {
 						p := a.preview.Get()
 						if p == nil {
@@ -917,7 +991,7 @@ func (a *App) previewTable() {
 		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
 			ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				ui.Text("暂无可预览的字段").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
-				ui.Text("先在输出字段中新建一列").Style(hintStyle)
+				ui.Text("先在「转换规则」中新建一列").Style(hintStyle)
 			})
 		})
 		return
