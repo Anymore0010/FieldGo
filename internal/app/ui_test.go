@@ -171,6 +171,26 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 	}
 }
 
+func TestJSONMappingDefaultsEmptyAndShowsKeyRows(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	m := newRuleModel(a, converter.Rule{ID: "json", Transform: converter.TransformJSON, Target: "obj"}, a.currentTable().Fields)
+	m.defaultForTransform(converter.TransformJSON, a.currentTable().Fields)
+	if got := len(m.jsonFields.Peek()); got != 0 {
+		t.Fatalf("JSON fields should default empty, got %d", got)
+	}
+	m.jsonFields.Set([]string{"订单号"})
+	m.jsonKeys["订单号"] = "order_id"
+	a.setRules([]converter.Rule{m.toConverter()})
+	a.layoutChanged()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if !tt.HasText("新旧字段 key 映射") {
+		t.Fatal("missing key mapping header")
+	}
+}
+
 func TestNewTableFieldsPanelAlwaysVisible(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
@@ -414,7 +434,7 @@ func TestExternalOpenButtonNeedsAFile(t *testing.T) {
 func TestTransformOptionsAreRegularized(t *testing.T) {
 	want := []string{
 		"原样输出", "去首尾空白", "压缩空白", "大小写转换", "仅保留数字",
-		"数值清洗", "日期格式化", "值映射", "拆分字段", "合并两列",
+		"数值清洗", "日期格式化", "值映射", "拆分字段", "多列拼接",
 		"模板拼接", "固定值", "条件比较", "JSON 对象",
 	}
 	if len(transformIDs) != len(want) {

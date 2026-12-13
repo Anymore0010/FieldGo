@@ -959,9 +959,24 @@ func (a *App) ruleCard(m *RuleModel) {
 				}).Label("JSON 缩进").Style(inputStyle, s.Width(96)).OnChange(func() { a.cellsChanged() })
 				ui.Checkbox(m.parseJSON, "解析嵌套 JSON").Style(s.FontSize(11.5)).OnChange(func() { a.cellsChanged() })
 			})
-			ui.TextArea(m.jsonMapping).Placeholder("key=源字段，每行一条；留空则用所选列名").Label("JSON 映射").
-				Style(s.Height(64), s.FontSize(11), s.Padding(4, 8)).
-				OnChange(func() { a.cellsChanged() })
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("新旧字段 key 映射").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				ui.SelectNamed(m.jsonMode, []string{"rows", "text"}, func(v string) string {
+					if v == "text" {
+						return "文本"
+					}
+					return "表格"
+				}).Label("JSON key 编辑方式").Style(inputStyle, s.Width(80)).
+					OnChange(func() { a.jsonModeChanged(m) })
+			})
+			ui.Show(func() bool { return m.jsonMode.Get() == "rows" }, func() {
+				ui.DynamicOn(func() string { return strings.Join(m.jsonFields.Get(), "\x00") }, func(_ string) {
+					a.jsonKeyRows(m)
+				})
+			}, func() {
+				ui.TextArea(m.jsonKeyText).Placeholder("源字段=新key，每行一条；也支持 Tab 或逗号分隔").Label("JSON key 文本映射").
+					Style(s.Height(64), s.FontSize(11), s.Padding(4, 8)).OnChange(func() { a.cellsChanged() })
+			})
 		})
 		a.paramBlocks(m)
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -1034,7 +1049,7 @@ func (a *App) paramControls(m *RuleModel, names []string) {
 	})
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCombine) }, func() {
 		ui.Text("附加").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		ui.SelectNamed(m.secondary, names, nil).Label("附加字段").Style(inputStyle, s.Width(120)).OnChange(func() { a.cellsChanged() })
+		ui.MultiSelect(m.concat, names).Label("附加列").Placeholder("选择要拼接的列").Style(inputStyle, s.Width(180), s.Grow(1)).OnChange(func() { a.cellsChanged() })
 		ui.Text("连接符").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		ui.TextInput(m.sep).Label("连接符").Style(inputStyle, s.Width(60)).OnChange(func() { a.cellsChanged() })
 	})
@@ -1047,8 +1062,22 @@ func (a *App) paramControls(m *RuleModel, names []string) {
 // Each editor is wrapped in Show so changing the transform swaps it.
 func (a *App) paramBlocks(m *RuleModel) {
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformMap) }, func() {
-		ui.TextArea(m.mapping).Placeholder("原值=新值，每行一条；也支持 Tab 或逗号分隔").Label("值映射").
-			Style(s.Height(70), s.FontSize(11), s.Padding(4, 8)).OnChange(func() { a.cellsChanged() })
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("编辑方式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.SelectNamed(m.mapMode, []string{"rows", "text"}, func(v string) string {
+				if v == "text" {
+					return "文本"
+				}
+				return "表格"
+			}).Label("值映射编辑方式").Style(inputStyle, s.Width(80)).
+				OnChange(func() { a.mapModeChanged(m) })
+		})
+		ui.Show(func() bool { return m.mapMode.Get() == "rows" }, func() {
+			a.mapRowsEditor(m)
+		}, func() {
+			ui.TextArea(m.mapping).Placeholder("原值=新值，每行一条；也支持 Tab 或逗号分隔").Label("值映射").
+				Style(s.Height(70), s.FontSize(11), s.Padding(4, 8)).OnChange(func() { a.cellsChanged() })
+		})
 	})
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformTemplate) }, func() {
 		ui.TextInput(m.tmpl).Placeholder("如 {service}:{intent}").Label("模板").Style(inputStyle).OnChange(func() { a.cellsChanged() })
@@ -1065,6 +1094,152 @@ func (a *App) paramBlocks(m *RuleModel) {
 				Style(inputStyle, s.Width(100)).OnChange(func() { a.cellsChanged() })
 		})
 	})
+}
+
+func (a *App) mapModeChanged(m *RuleModel) {
+	rows := m.mapRows.Peek()
+	if m.mapMode.Get() == "rows" && len(rows) == 0 && strings.TrimSpace(m.mapping.Get()) != "" {
+		m.mapRows.Set(a.parseMapRows(m, m.mapping.Get()))
+		a.cellsChanged()
+		return
+	}
+	if m.mapMode.Get() == "text" && strings.TrimSpace(m.mapping.Get()) == "" && len(rows) > 0 {
+		var lines []string
+		for _, r := range rows {
+			old := strings.TrimSpace(r.old.Get())
+			if old == "" {
+				continue
+			}
+			lines = append(lines, old+"="+r.new.Get())
+		}
+		m.mapping.Set(strings.Join(lines, "\n"))
+		a.cellsChanged()
+	}
+}
+
+func (a *App) parseMapRows(m *RuleModel, text string) []*mapRow {
+	var rows []*mapRow
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		var old, nw string
+		switch {
+		case strings.ContainsRune(line, '\t'):
+			old, nw, _ = strings.Cut(line, "\t")
+		case strings.ContainsRune(line, '='):
+			old, nw, _ = strings.Cut(line, "=")
+		case strings.ContainsRune(line, ','):
+			old, nw, _ = strings.Cut(line, ",")
+		default:
+			continue
+		}
+		m.mapSeq++
+		rows = append(rows, &mapRow{seq: m.mapSeq, old: ui.NewSignal(strings.TrimSpace(old)), new: ui.NewSignal(strings.TrimSpace(nw))})
+	}
+	return rows
+}
+
+func (a *App) mapRowsEditor(m *RuleModel) {
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.For(m.mapRows, func(r *mapRow) string { return strconv.Itoa(r.seq) }, func(r *mapRow) {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				oldInput := ui.TextInput(r.old)
+				oldInput.Label("原值")
+				oldInput.Placeholder("原值")
+				oldInput.Style(inputStyle, s.Grow(1))
+				oldInput.OnChange(func() { a.cellsChanged() })
+				ui.Icon(iconArrow).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				newInput := ui.TextInput(r.new)
+				newInput.Label("新值")
+				newInput.Placeholder("新值")
+				newInput.Style(inputStyle, s.Grow(1))
+				newInput.OnChange(func() { a.cellsChanged() })
+				ui.Button("").Label("删除映射").Style(iconBtnStyle).Tooltip("删除映射").OnClick(func() {
+					rows := m.mapRows.Peek()
+					next := make([]*mapRow, 0, len(rows))
+					for _, x := range rows {
+						if x != r {
+							next = append(next, x)
+						}
+					}
+					m.mapRows.Set(next)
+					a.cellsChanged()
+				}).Children(func() {
+					ui.Icon(iconTrash).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				})
+			})
+		})
+		if len(m.mapRows.Peek()) == 0 {
+			ui.Text("还没有映射，点下面添加").Style(hintStyle)
+		}
+		ui.Button("添加映射").Style(panelActionStyle).OnClick(func() {
+			m.mapSeq++
+			rows := append(append([]*mapRow(nil), m.mapRows.Peek()...), &mapRow{seq: m.mapSeq, old: ui.NewSignal(""), new: ui.NewSignal("")})
+			m.mapRows.Set(rows)
+			a.cellsChanged()
+		})
+	})
+}
+
+func (a *App) jsonModeChanged(m *RuleModel) {
+	if m.jsonMode.Get() == "text" && strings.TrimSpace(m.jsonKeyText.Get()) == "" && len(m.jsonFields.Peek()) > 0 {
+		var lines []string
+		for _, f := range m.jsonFields.Peek() {
+			key := m.jsonKeys[f]
+			if strings.TrimSpace(key) == "" {
+				key = f
+			}
+			lines = append(lines, f+"="+key)
+		}
+		m.jsonKeyText.Set(strings.Join(lines, "\n"))
+		a.cellsChanged()
+	}
+	if m.jsonMode.Get() == "rows" && len(m.jsonFields.Peek()) == 0 && strings.TrimSpace(m.jsonKeyText.Get()) != "" {
+		var fields []string
+		for _, line := range strings.Split(strings.ReplaceAll(m.jsonKeyText.Get(), "\r\n", "\n"), "\n") {
+			field, key, ok := strings.Cut(strings.TrimSpace(line), "=")
+			if !ok || strings.TrimSpace(field) == "" {
+				continue
+			}
+			field = strings.TrimSpace(field)
+			fields = append(fields, field)
+			m.jsonKeys[field] = strings.TrimSpace(key)
+		}
+		m.jsonFields.Set(fields)
+		a.cellsChanged()
+	}
+}
+
+func (a *App) jsonKeyRows(m *RuleModel) {
+	fields := m.jsonFields.Get()
+	if len(fields) == 0 {
+		ui.Text("先选择组合列，再设置 key 映射").Style(hintStyle)
+		return
+	}
+	for _, name := range fields {
+		name := name
+		cur := m.jsonKeys[name]
+		if strings.TrimSpace(cur) == "" {
+			cur = name
+		}
+		key := ui.NewSignal(cur)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(name).Label(name).Style(
+				s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxWidth(150), s.SingleLine(true),
+			).Tooltip(name)
+			ui.Icon(iconArrow).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+			ti := ui.TextInput(key)
+			ti.Label("JSON key")
+			ti.Placeholder(name)
+			ti.Style(inputStyle, s.Grow(1))
+			ti.OnChange(func() {
+				m.jsonKeys[name] = strings.TrimSpace(key.Get())
+				a.cellsChanged()
+			})
+		})
+	}
 }
 
 func (a *App) transformChanged(m *RuleModel, fields []converter.Field) {

@@ -24,6 +24,7 @@ type compiledRule struct {
 	target    string
 	source    int
 	secondary int
+	concat    []int
 	mapping   map[string]string
 	template  []segment
 	compare   *compareSpec
@@ -77,6 +78,17 @@ func (r *Runner) lookup(name string) int {
 
 func (r *Runner) compileRule(rule Rule) compiledRule {
 	c := compiledRule{rule: rule, target: TargetName(rule), source: r.lookup(rule.Source), secondary: r.lookup(rule.Secondary)}
+	for _, name := range rule.Params.ConcatFields {
+		if strings.TrimSpace(name) == "" {
+			continue
+		}
+		fi := r.lookup(name)
+		if fi < 0 {
+			c.err = "拼接字段不存在：" + name
+			break
+		}
+		c.concat = append(c.concat, fi)
+	}
 	refs := map[string]bool{}
 	if strings.TrimSpace(rule.Source) != "" && c.source < 0 {
 		c.err = "来源字段不存在：" + rule.Source
@@ -89,6 +101,11 @@ func (r *Runner) compileRule(rule Rule) compiledRule {
 	}
 	if c.secondary >= 0 {
 		refs[rule.Secondary] = true
+	}
+	for _, name := range rule.Params.ConcatFields {
+		if strings.TrimSpace(name) != "" {
+			refs[name] = true
+		}
 	}
 	switch rule.Transform {
 	case TransformTemplate:
@@ -110,6 +127,23 @@ func (r *Runner) compileRule(rule Rule) compiledRule {
 		}
 	case TransformMap:
 		c.mapping = parseMapping(rule.Params.Mapping)
+		mode := rule.Params.MapMode
+		if mode == "" {
+			if rule.Params.Mapping != "" {
+				mode = "text"
+			} else {
+				mode = "rows"
+			}
+		}
+		if mode == "rows" {
+			c.mapping = make(map[string]string, len(rule.Params.MapEntries))
+			for _, e := range rule.Params.MapEntries {
+				old := strings.TrimSpace(e.Old)
+				if old != "" {
+					c.mapping[old] = e.New
+				}
+			}
+		}
 	case TransformJSON:
 		spec, err := r.compileJSON(rule.Params)
 		if err != nil {
@@ -331,6 +365,57 @@ func parseMapping(text string) map[string]string {
 }
 
 func (r *Runner) compileJSON(p Params) ([]jsonField, error) {
+	mode := p.JSONMode
+	if mode == "" {
+		if strings.TrimSpace(p.JSONKeyText) != "" {
+			mode = "text"
+		} else {
+			mode = "rows"
+		}
+	}
+	if mode == "text" && strings.TrimSpace(p.JSONKeyText) != "" {
+		var out []jsonField
+		seen := map[string]int{}
+		for _, line := range strings.Split(strings.ReplaceAll(p.JSONKeyText, "\r\n", "\n"), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			var field, key string
+			switch {
+			case strings.ContainsRune(line, '\t'):
+				field, key, _ = strings.Cut(line, "\t")
+			case strings.ContainsRune(line, '='):
+				field, key, _ = strings.Cut(line, "=")
+			case strings.ContainsRune(line, ','):
+				field, key, _ = strings.Cut(line, ",")
+			default:
+				return nil, fmt.Errorf("JSON key 映射行缺少 = ：%s", line)
+			}
+			field, key = strings.TrimSpace(field), strings.TrimSpace(key)
+			if field == "" {
+				return nil, fmt.Errorf("JSON key 映射的源字段为空：%s", line)
+			}
+			fi := r.lookup(field)
+			if fi < 0 {
+				return nil, fmt.Errorf("JSON key 映射引用了不存在的字段：%s", field)
+			}
+			if key == "" {
+				key = field
+			}
+			if n := seen[key]; n > 0 {
+				seen[key] = n + 1
+				key = fmt.Sprintf("%s_%d", key, n+1)
+			} else {
+				seen[key] = 1
+			}
+			out = append(out, jsonField{key: key, field: fi})
+		}
+		if len(out) == 0 {
+			return nil, fmt.Errorf("JSON key 映射为空")
+		}
+		return out, nil
+	}
 	if strings.TrimSpace(p.JSONMapping) != "" {
 		var out []jsonField
 		seen := map[string]int{}
@@ -390,6 +475,9 @@ func (r *Runner) compileJSON(p Params) ([]jsonField, error) {
 			continue
 		}
 		key := name
+		if mapped := strings.TrimSpace(p.JSONKeys[name]); mapped != "" {
+			key = mapped
+		}
 		if n := seen[key]; n > 0 {
 			seen[key] = n + 1
 			key = fmt.Sprintf("%s_%d", key, n+1)
@@ -484,21 +572,22 @@ func (c *compiledRule) apply(row []string) Cell {
 		if sep == "" {
 			sep = " "
 		}
-		second := ""
+		parts := []string{raw}
 		if c.secondary >= 0 && c.secondary < len(row) {
-			second = strings.TrimSpace(row[c.secondary])
+			parts = append(parts, row[c.secondary])
 		}
-		first := strings.TrimSpace(raw)
-		switch {
-		case first == "" && second == "":
-			val = ""
-		case first == "":
-			val = second
-		case second == "":
-			val = first
-		default:
-			val = first + sep + second
+		for _, idx := range c.concat {
+			if idx >= 0 && idx < len(row) {
+				parts = append(parts, row[idx])
+			}
 		}
+		var kept []string
+		for _, p := range parts {
+			if t := strings.TrimSpace(p); t != "" {
+				kept = append(kept, t)
+			}
+		}
+		val = strings.Join(kept, sep)
 	case TransformTemplate:
 		val = expand(c.template, row)
 	case TransformConstant:

@@ -83,27 +83,39 @@ const (
 // Params holds every transform's settings. A rule uses the ones its
 // Transform reads; the rest are ignored.
 type Params struct {
-	CaseMode     string   `json:"case_mode,omitempty"`     // upper | lower
-	DateFormat   string   `json:"date_format,omitempty"`   // YYYY-MM-DD, ...
-	Mapping      string   `json:"mapping,omitempty"`       // old=new lines (tab or comma also accepted)
-	Delimiter    string   `json:"delimiter,omitempty"`     // split delimiter
-	SplitIndex   int      `json:"split_index,omitempty"`   // 0-based split part
-	Separator    string   `json:"separator,omitempty"`     // combine separator
-	Template     string   `json:"template,omitempty"`      // text with {field} placeholders
-	Constant     string   `json:"constant,omitempty"`      // constant output
-	CompareExpr  string   `json:"compare_expr,omitempty"`  // {a}:{b} == {c}, for example
-	CompareStyle string   `json:"compare_style,omitempty"` // zh (是/否), en (True/False), 10 (1/0), zhen (真/假)
-	JSONFields   []string `json:"json_fields,omitempty"`   // json: selected source fields
-	JSONMapping  string   `json:"json_mapping,omitempty"`  // json: key=field lines; overrides JSONFields
-	JSONIndent   int      `json:"json_indent,omitempty"`   // json: 2 or 4
-	ParseJSON    bool     `json:"parse_json,omitempty"`    // json: parse values that are objects/arrays
+	CaseMode     string            `json:"case_mode,omitempty"`     // upper | lower
+	DateFormat   string            `json:"date_format,omitempty"`   // YYYY-MM-DD, ...
+	Mapping      string            `json:"mapping,omitempty"`       // old=new lines (tab or comma also accepted)
+	MapMode      string            `json:"map_mode,omitempty"`      // rows or text
+	MapEntries   []MapEntry        `json:"map_entries,omitempty"`   // structured old -> new rows
+	Delimiter    string            `json:"delimiter,omitempty"`     // split delimiter
+	SplitIndex   int               `json:"split_index,omitempty"`   // 0-based split part
+	Separator    string            `json:"separator,omitempty"`     // combine separator
+	ConcatFields []string          `json:"concat_fields,omitempty"` // combine: additional fields in order
+	Template     string            `json:"template,omitempty"`      // text with {field} placeholders
+	Constant     string            `json:"constant,omitempty"`      // constant output
+	CompareExpr  string            `json:"compare_expr,omitempty"`  // {a}:{b} == {c}, for example
+	CompareStyle string            `json:"compare_style,omitempty"` // zh (是/否), en (True/False), 10 (1/0), zhen (真/假)
+	JSONFields   []string          `json:"json_fields,omitempty"`   // json: selected source fields
+	JSONKeys     map[string]string `json:"json_keys,omitempty"`     // json: source field -> output key
+	JSONMode     string            `json:"json_mode,omitempty"`     // rows or text
+	JSONKeyText  string            `json:"json_key_text,omitempty"` // text mode: source=key lines
+	JSONMapping  string            `json:"json_mapping,omitempty"`  // legacy: key=field lines; overrides JSONFields
+	JSONIndent   int               `json:"json_indent,omitempty"`   // json: 2 or 4
+	ParseJSON    bool              `json:"parse_json,omitempty"`    // json: parse values that are objects/arrays
+}
+
+// MapEntry is one old -> new value mapping.
+type MapEntry struct {
+	Old string `json:"old"`
+	New string `json:"new"`
 }
 
 // Rule maps one source column to one output column.
 type Rule struct {
 	ID        string    `json:"id,omitempty"`
 	Source    string    `json:"source,omitempty"`
-	Secondary string    `json:"secondary,omitempty"` // combine: the appended field
+	Secondary string    `json:"secondary,omitempty"` // legacy combine: one appended field
 	Target    string    `json:"target"`
 	Transform Transform `json:"transform,omitempty"`
 	Params    Params    `json:"params,omitempty"`
@@ -135,7 +147,7 @@ func TransformLabel(t Transform) string {
 	case TransformSplit:
 		return "拆分字段"
 	case TransformCombine:
-		return "合并两列"
+		return "多列拼接"
 	case TransformTemplate:
 		return "模板拼接"
 	case TransformConstant:

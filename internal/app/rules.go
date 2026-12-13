@@ -17,13 +17,16 @@ type RuleModel struct {
 	pos int
 
 	source    *ui.Signal[string]
-	secondary *ui.Signal[string]
+	concat    *ui.Signal[[]string]
 	transform *ui.Signal[string]
 	target    *ui.Signal[string]
 
 	caseMode     *ui.Signal[string]
 	dateFmt      *ui.Signal[string]
 	mapping      *ui.Signal[string]
+	mapMode      *ui.Signal[string]
+	mapRows      *ui.Signal[[]*mapRow]
+	mapSeq       int
 	delim        *ui.Signal[string]
 	splitIdx     *ui.Signal[string]
 	sep          *ui.Signal[string]
@@ -33,7 +36,9 @@ type RuleModel struct {
 	compareStyle *ui.Signal[string]
 
 	jsonFields  *ui.Signal[[]string]
-	jsonMapping *ui.Signal[string]
+	jsonKeys    map[string]string
+	jsonMode    *ui.Signal[string]
+	jsonKeyText *ui.Signal[string]
 	jsonIndent  *ui.Signal[string]
 	parseJSON   *ui.Signal[bool]
 
@@ -53,12 +58,14 @@ func newRuleModel(a *App, r converter.Rule, fields []converter.Field) *RuleModel
 	m := &RuleModel{
 		id:           r.ID,
 		source:       ui.NewSignal(r.Source),
-		secondary:    ui.NewSignal(r.Secondary),
+		concat:       ui.NewSignalFunc(combineFieldsOf(r), equalStrings),
 		transform:    ui.NewSignal(string(r.Transform)),
 		target:       ui.NewSignal(r.Target),
 		caseMode:     ui.NewSignal(defaultString(r.Params.CaseMode, "upper")),
 		dateFmt:      ui.NewSignal(defaultString(r.Params.DateFormat, "YYYY-MM-DD")),
 		mapping:      ui.NewSignal(r.Params.Mapping),
+		mapMode:      ui.NewSignal(defaultString(r.Params.MapMode, inferMapMode(r.Params))),
+		mapRows:      ui.NewSignalFunc(makeMapRows(r.Params.MapEntries), nil),
 		delim:        ui.NewSignal(defaultString(r.Params.Delimiter, ",")),
 		splitIdx:     ui.NewSignal(strconv.Itoa(maxInt(r.Params.SplitIndex, 0))),
 		sep:          ui.NewSignal(defaultString(r.Params.Separator, " · ")),
@@ -67,19 +74,66 @@ func newRuleModel(a *App, r converter.Rule, fields []converter.Field) *RuleModel
 		compare:      ui.NewSignal(r.Params.CompareExpr),
 		compareStyle: ui.NewSignal(defaultString(r.Params.CompareStyle, "zh")),
 		jsonFields:   ui.NewSignalFunc(append([]string(nil), r.Params.JSONFields...), equalStrings),
-		jsonMapping:  ui.NewSignal(r.Params.JSONMapping),
+		jsonKeys:     copyStringMap(r.Params.JSONKeys),
+		jsonMode:     ui.NewSignal(defaultString(r.Params.JSONMode, "rows")),
+		jsonKeyText:  ui.NewSignal(r.Params.JSONKeyText),
 		jsonIndent:   ui.NewSignal(jsonIndentString(r.Params.JSONIndent)),
 		parseJSON:    ui.NewSignal(r.Params.ParseJSON),
 		autoTarget:   r.Source != "" && (r.Target == "" || r.Target == r.Source),
 	}
-	if len(r.Params.JSONFields) == 0 && r.Transform == converter.TransformJSON {
-		names := make([]string, len(fields))
-		for i, f := range fields {
-			names[i] = f.Name
-		}
-		m.jsonFields.Set(names)
-	}
+	m.mapSeq = len(m.mapRows.Peek())
 	return m
+}
+
+type mapRow struct {
+	seq int
+	old *ui.Signal[string]
+	new *ui.Signal[string]
+}
+
+func inferMapMode(p converter.Params) string {
+	if p.MapMode != "" {
+		return p.MapMode
+	}
+	if p.Mapping != "" {
+		return "text"
+	}
+	return "rows"
+}
+
+func makeMapRows(entries []converter.MapEntry) []*mapRow {
+	out := make([]*mapRow, 0, len(entries))
+	for i, e := range entries {
+		out = append(out, &mapRow{seq: i + 1, old: ui.NewSignal(e.Old), new: ui.NewSignal(e.New)})
+	}
+	return out
+}
+
+func snapshotMapRows(rows []*mapRow) []converter.MapEntry {
+	out := make([]converter.MapEntry, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, converter.MapEntry{Old: r.old.Peek(), New: r.new.Peek()})
+	}
+	return out
+}
+
+func combineFieldsOf(r converter.Rule) []string {
+	out := append([]string(nil), r.Params.ConcatFields...)
+	if r.Secondary != "" {
+		out = append([]string{r.Secondary}, out...)
+	}
+	return out
+}
+
+func copyStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return map[string]string{}
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 func defaultString(v, fallback string) string {
@@ -127,13 +181,14 @@ func (m *RuleModel) toConverter() converter.Rule {
 	return converter.Rule{
 		ID:        m.id,
 		Source:    m.source.Peek(),
-		Secondary: m.secondary.Peek(),
 		Target:    m.target.Peek(),
 		Transform: converter.Transform(m.transform.Peek()),
 		Params: converter.Params{
 			CaseMode:     m.caseMode.Peek(),
 			DateFormat:   m.dateFmt.Peek(),
 			Mapping:      m.mapping.Peek(),
+			MapMode:      m.mapMode.Peek(),
+			MapEntries:   snapshotMapRows(m.mapRows.Peek()),
 			Delimiter:    m.delim.Peek(),
 			SplitIndex:   idx,
 			Separator:    m.sep.Peek(),
@@ -141,8 +196,11 @@ func (m *RuleModel) toConverter() converter.Rule {
 			Constant:     m.constant.Peek(),
 			CompareExpr:  m.compare.Peek(),
 			CompareStyle: m.compareStyle.Peek(),
+			ConcatFields: append([]string(nil), m.concat.Peek()...),
 			JSONFields:   append([]string(nil), m.jsonFields.Peek()...),
-			JSONMapping:  m.jsonMapping.Peek(),
+			JSONKeys:     copyStringMap(m.jsonKeys),
+			JSONMode:     m.jsonMode.Peek(),
+			JSONKeyText:  m.jsonKeyText.Peek(),
 			JSONIndent:   indent,
 			ParseJSON:    m.parseJSON.Peek(),
 		},
@@ -162,18 +220,17 @@ func (m *RuleModel) usesField(name string) bool {
 	if name == "" {
 		return false
 	}
-	if m.source.Peek() == name || m.secondary.Peek() == name {
+	if m.source.Peek() == name {
 		return true
+	}
+	for _, f := range m.concat.Peek() {
+		if f == name {
+			return true
+		}
 	}
 	if m.transform.Peek() == string(converter.TransformJSON) {
 		for _, f := range m.jsonFields.Peek() {
 			if f == name {
-				return true
-			}
-		}
-		for _, line := range strings.Split(m.jsonMapping.Peek(), "\n") {
-			_, val, ok := strings.Cut(line, "=")
-			if ok && strings.TrimSpace(val) == name {
 				return true
 			}
 		}
@@ -192,6 +249,9 @@ func (m *RuleModel) defaultForTransform(t converter.Transform, fields []converte
 		m.dateFmt.Set("YYYY-MM-DD")
 	case converter.TransformMap:
 		m.mapping.Set("")
+		m.mapMode.Set("rows")
+		m.mapRows.Set(nil)
+		m.mapSeq = 0
 	case converter.TransformSplit:
 		m.delim.Set(",")
 		m.splitIdx.Set("0")
@@ -204,12 +264,10 @@ func (m *RuleModel) defaultForTransform(t converter.Transform, fields []converte
 	case converter.TransformCompare:
 		m.compare.Set("")
 	case converter.TransformJSON:
-		names := make([]string, len(fields))
-		for i, f := range fields {
-			names[i] = f.Name
-		}
-		m.jsonFields.Set(names)
-		m.jsonMapping.Set("")
+		m.jsonFields.Set(nil)
+		m.jsonKeys = map[string]string{}
+		m.jsonMode.Set("rows")
+		m.jsonKeyText.Set("")
 		m.parseJSON.Set(true)
 	}
 }
