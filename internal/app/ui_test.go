@@ -122,7 +122,7 @@ func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
 	loadTestSample(a)
-	tt := ui.NewTester(a.View, 1400, 800)
+	tt := ui.NewTester(a.View, 1800, 800)
 	tt.Frame()
 	if err := tt.Click("新表"); err != nil {
 		t.Fatal(err)
@@ -156,7 +156,7 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 		ID: "x1", Source: "订单号", Target: target, Transform: converter.TransformNone,
 	}})
 	a.refresh()
-	tt := ui.NewTester(a.View, 1400, 800)
+	tt := ui.NewTester(a.View, 1800, 800)
 	tt.Frame()
 	got := a.snapshotRules()
 	if len(got) != 1 || got[0].Target != target {
@@ -184,7 +184,7 @@ func TestJSONMappingDefaultsEmptyAndShowsKeyRows(t *testing.T) {
 	m.jsonKeys["订单号"] = "order_id"
 	a.setRules([]converter.Rule{m.toConverter()})
 	a.layoutChanged()
-	tt := ui.NewTester(a.View, 1400, 900)
+	tt := ui.NewTester(a.View, 1800, 900)
 	tt.Frame()
 	if !tt.HasText("新旧字段 key 映射") {
 		t.Fatal("missing key mapping header")
@@ -227,8 +227,12 @@ func TestResizeKeepsPageScroll(t *testing.T) {
 	if w1 == a.pageWidth() {
 		t.Fatalf("expected page width to change after resize")
 	}
-	if got := a.pageScroll.X(); got == 0 {
-		t.Fatalf("page scroll was reset after resize")
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	if got := a.pageScroll.X(); got != sideW+10 {
+		t.Fatalf("page scroll after resize = %v, want %v", got, sideW+10)
+	}
+	if got := a.tabThumb.Peek().X; got != a.vw.Peek()/2 {
+		t.Fatalf("thumb after resize = %v", got)
 	}
 }
 
@@ -386,6 +390,99 @@ func TestTabsFillWidth(t *testing.T) {
 	}
 	if left.W < 690 || right.W < 690 {
 		t.Fatalf("tabs are not full width: left=%v right=%v", left, right)
+	}
+}
+
+func TestTabScrollbarTracksTabs(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if err := tt.Click("新表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	half := a.vw.Peek() / 2
+	if half <= 0 || a.tabThumb.Peek().X != half {
+		t.Fatalf("new tab thumb = %v, want %v", a.tabThumb.Peek(), half)
+	}
+	if a.pageScroll.X() <= 0 {
+		t.Fatal("page did not scroll for the new tab")
+	}
+	if err := tt.Click("源表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	if a.tabThumb.Peek().X != 0 {
+		t.Fatalf("source tab thumb = %v, want 0", a.tabThumb.Peek())
+	}
+}
+
+func TestRuleCardFitsNarrowWindow(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 700, 900)
+	tt.Frame()
+	if err := tt.Click("新表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	for _, label := range []string{"生成方式", "来源列", "输出列名"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%s missing", label)
+		}
+		if r.X < -1 || r.X+r.W > 701 {
+			t.Errorf("%s at %v exceeds 700-wide card area", label, r)
+		}
+	}
+}
+
+func TestCollapseHidesMiddleColumns(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if !tt.HasText("新表字段") {
+		t.Fatal("middle columns should start visible")
+	}
+	if err := tt.Click("收起转换规则"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if tt.HasText("新表字段") || tt.HasText("源表字段") {
+		t.Fatal("middle columns should be hidden")
+	}
+	if err := tt.Click("收起转换规则"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("新表字段") {
+		t.Fatal("middle columns should come back")
+	}
+}
+
+func TestTabScrollbarDragsPage(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	tt.Drag(ui.Point{X: 350, Y: 72}, ui.Point{X: 1050, Y: 72})
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if a.pageScroll.X() <= 0 {
+		t.Fatal("dragging the tab scrollbar did not scroll the page")
+	}
+	if a.tabThumb.Peek().X < 500 {
+		t.Fatalf("tab thumb did not move: %v", a.tabThumb.Peek())
 	}
 }
 

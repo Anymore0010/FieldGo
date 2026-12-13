@@ -38,7 +38,7 @@ type App struct {
 	newQuery     *ui.Signal[string]
 	activeSource *ui.Signal[string]
 	activeRule   *ui.Signal[string]
-	showOrig     *ui.Signal[bool]
+	collapsed    *ui.Signal[bool]
 	busy         *ui.Signal[bool]
 	dropOver     *ui.Signal[bool]
 
@@ -64,7 +64,10 @@ type App struct {
 	settingsMu    sync.Mutex
 	settingsDirty bool
 	pageEl        ui.Element
+	pageSet       bool
 	pageScroll    *ui.ScrollState
+	tabThumb      *ui.Signal[ui.Point]
+	draggingThumb *ui.Signal[bool]
 	vw            *ui.Signal[float32]
 	vh            *ui.Signal[float32]
 }
@@ -82,13 +85,15 @@ func New() *App {
 		newQuery:      ui.NewSignal(""),
 		activeSource:  ui.NewSignal(""),
 		activeRule:    ui.NewSignal(""),
-		showOrig:      ui.NewSignal(false),
+		collapsed:     ui.NewSignal(false),
 		busy:          ui.NewSignal(false),
 		dropOver:      ui.NewSignal(false),
 		aboutOpen:     ui.NewSignal(false),
 		shortcutsOpen: ui.NewSignal(false),
 		settingsOpen:  ui.NewSignal(false),
 		pageScroll:    ui.NewScrollState(),
+		tabThumb:      ui.NewSignal(ui.Point{}),
+		draggingThumb: ui.NewSignal(false),
 		vw:            ui.NewSignal(float32(0)),
 		vh:            ui.NewSignal(float32(0)),
 		zoomPercent:   ui.NewSignal(st.Zoom * 100),
@@ -106,6 +111,12 @@ func (a *App) SetWindow(w *mygo.Window) {
 		a.saveSettingsNow()
 		a.saveSessionNow()
 	})
+}
+
+// ToggleCollapsed hides or shows the three middle columns.
+func (a *App) ToggleCollapsed() {
+	a.collapsed.Set(!a.collapsed.Peek())
+	a.c.Post(a.realignTab)
 }
 
 // Focus brings the window forward for a second launch.
@@ -763,8 +774,4 @@ func (a *App) SetActiveSource(name string) {
 			break
 		}
 	}
-}
-
-func (a *App) ToggleOrig() {
-	a.showOrig.Set(!a.showOrig.Peek())
 }

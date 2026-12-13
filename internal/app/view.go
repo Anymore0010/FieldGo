@@ -27,6 +27,7 @@ var (
 	iconMax      = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`))
 	iconClose    = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4"/></svg>`))
 	iconExternal = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>`))
+	iconCollapse = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 7 6 12l5 5"/><path d="M18 7l-5 5 5 5"/></svg>`))
 	iconGear     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.87 2.87-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.6v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06-2.87-2.87.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1.1H3V9.9h.09A1.7 1.7 0 0 0 4.6 8.8a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.87-2.87.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.1-1.55V3h4v.09A1.7 1.7 0 0 0 15.2 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.87 2.87-.06.06A1.7 1.7 0 0 0 19.4 9c.18.6.6 1.1 1.2 1.3H21v4h-.09a1.7 1.7 0 0 0-1.51.7z"/></svg>`))
 	iconHelp     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.4 2.4 0 0 1 4.7.7c0 1.6-2.4 1.9-2.4 3.5"/><path d="M12 17.3h.01"/></svg>`))
 	iconWarn     = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 21 19.6H3z"/><path d="M12 9.4v4.3"/><path d="M12 17.2h.01"/></svg>`))
@@ -86,8 +87,14 @@ var (
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(11), s.Overflow(s.Clip),
 	)
-	panelHeadStyle = s.Of(s.Padding(11, 14), s.Gap(8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	statTileStyle  = s.Of(
+	panelHeadStyle   = s.Of(s.Padding(11, 14), s.Gap(8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	miniIconBtnStyle = s.Of(
+		s.Width(24), s.Height(24), s.Padding(0), s.Radius(5),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
+	statTileStyle = s.Of(
 		s.Padding(4, 8), s.Radius(8), s.MinWidth(48), s.Background(s.Palette.SurfaceHover),
 	)
 	mutedStyle = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
@@ -137,7 +144,6 @@ func (a *App) View() {
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyO, a.ChooseImport)
 	ui.Shortcut(ui.Cmd, ui.KeyS, a.ChooseExport)
-	ui.Shortcut(ui.Cmd, ui.KeyD, a.ToggleOrig)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, a.ExportRules)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyI, a.ImportRules)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, a.AddRule)
@@ -171,6 +177,23 @@ func (a *App) View() {
 	})
 	ui.Watch(a.tab.Get, func(_, _ int) {
 		a.c.Post(a.scrollToTab)
+	})
+	ui.Watch(a.vw.Get, func(_, _ float32) {
+		a.c.Post(a.realignTab)
+	})
+	ui.Watch(a.tabThumb.Get, func(p, _ ui.Point) {
+		if !a.draggingThumb.Get() {
+			return
+		}
+		if a.collapsed.Get() {
+			return
+		}
+		half := a.vw.Peek() / 2
+		if half <= 0 {
+			return
+		}
+		_, _, sideW, _, _, _, _ := a.pageMetrics()
+		a.pageEl.ScrollTo(p.X/half*(sideW+10), 0)
 	})
 	a.c.Post(func() {
 		a.loadPersistedRules()
@@ -326,49 +349,68 @@ func (a *App) titleActions() {
 }
 
 func (a *App) toolbar() {
-	ui.Row().Style(toolbarStyle, s.Padding(0), s.Gap(0)).Children(func() {
-		a.tabButton("源表", 0)
-		a.tabButton("新表", 1)
+	ui.Column().Style(s.Width(s.Fill), s.Height(38), s.Gap(0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(35), s.Gap(0)).Children(func() {
+			a.tabButton("源表", 0)
+			a.tabButton("新表", 1)
+		})
+		ui.DynamicOn(func() int { return int(a.vw.Get()) }, func(_ int) {
+			half := a.vw.Get() / 2
+			ui.Box().Style(s.Width(s.Fill), s.Height(3), s.Background(s.Palette.Border)).Children(func() {
+				ui.Box().Style(s.Width(half), s.Height(3), s.Background(s.Palette.Accent)).Draggable(
+					a.tabThumb,
+					ui.DraggableOptions{
+						Axis:     s.Horizontal,
+						Bounds:   &ui.Rect{X: 0, W: half},
+						Rigid:    true,
+						Dragging: a.draggingThumb,
+					},
+				)
+			})
+		})
 	})
 }
 
 // tabButton is a full-width half of the two-tab bar. The underline is a
 // separate Box so only the selected tab is accented.
 func (a *App) tabButton(label string, idx int) {
-	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-		ui.Button(label).Style(
-			s.Width(s.Fill), s.Height(36), s.Grow(1), s.Padding(0), s.Radius(0),
-			s.Background(s.Transparent), s.BorderWidth(0),
-			s.Align(s.Center), s.Justify(s.Center), s.FontSize(13),
-			s.TextColor(s.Palette.TextMuted),
-			s.Hover(s.Background(s.Palette.SurfaceHover)),
-		).Style(s.Dynamic(func() s.Attr {
-			if a.tab.Get() == idx {
-				return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
-			}
-			return s.Of()
-		})).OnClick(func() { a.tab.Set(idx) })
-		ui.Box().Style(
-			s.Width(s.Fill), s.Height(2),
-			s.Background(func() s.Color {
-				if a.tab.Get() == idx {
-					return s.Palette.Accent
-				}
-				return s.Transparent
-			}),
-		)
-	})
+	ui.Button(label).Style(
+		s.Grow(1), s.Height(35), s.Padding(0), s.Radius(0),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Align(s.Center), s.Justify(s.Center), s.FontSize(13),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	).Style(s.Dynamic(func() s.Attr {
+		if a.tab.Get() == idx {
+			return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+		}
+		return s.Of()
+	})).OnClick(func() { a.tab.Set(idx) })
 }
 
 // page is one continuous horizontal surface: 源表 | 源表字段/转换规则/新表字段 | 新表. The tabs
 // scroll to either side; the middle stays between them with a fixed width.
 func (a *App) page() {
+	a.pageSet = true
+	ui.Show(a.collapsed, a.collapsedPage, a.carouselPage)
+}
+
+func (a *App) collapsedPage() {
+	ui.Box().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
+		s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
+	).Ref(&a.pageEl).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
+			ui.Show(func() bool { return a.tab.Get() == 0 }, a.sourcePanel, a.previewPanel)
+		})
+	})
+}
+
+func (a *App) carouselPage() {
 	ui.Box().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
 		s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
 	).Ref(&a.pageEl).TrackScroll(a.pageScroll).Children(func() {
-		// Dynamic sizes keep the scroll container mounted across window
-		// resizes, so the current scroll position is not reset.
 		ui.Box().Style(
 			s.Width(func() s.Length { return s.Px(a.pageWidth()) }),
 			s.Height(func() s.Length { return s.Px(a.pageHeight()) }),
@@ -378,18 +420,11 @@ func (a *App) page() {
 				s.Height(func() s.Length { return s.Px(a.pageHeight()) }),
 				s.Padding(10), s.Gap(10), s.Align(s.Stretch),
 			).Children(func() {
-				ui.Box().Style(
-					s.Width(func() s.Length { return s.Px(a.sideWidth()) }),
-					s.Height(s.Fill), s.MinWidth(0),
-				).Children(a.sourcePanel)
-				ui.Box().Style(
-					s.Width(func() s.Length { return s.Px(a.rulesWidth()) }),
-					s.Height(s.Fill), s.MinWidth(0),
-				).Children(a.rulesWorkspace)
-				ui.Box().Style(
-					s.Width(func() s.Length { return s.Px(a.sideWidth()) }),
-					s.Height(s.Fill), s.MinWidth(0),
-				).Children(a.previewPanel)
+				ui.Box().Style(s.Width(func() s.Length { return s.Px(a.sideWidth()) }), s.Height(s.Fill), s.MinWidth(0)).Children(a.sourcePanel)
+				ui.Box().Style(s.Width(func() s.Length { return s.Px(a.fieldsWidth()) }), s.Height(s.Fill), s.MinWidth(0)).Children(a.fieldsPanel)
+				ui.Box().Style(s.Width(func() s.Length { return s.Px(a.rulesWidth()) }), s.Height(s.Fill), s.MinWidth(0)).Children(a.rulesPanel)
+				ui.Box().Style(s.Width(func() s.Length { return s.Px(a.newFieldsWidth()) }), s.Height(s.Fill), s.MinWidth(0)).Children(a.newFieldsPanel)
+				ui.Box().Style(s.Width(func() s.Length { return s.Px(a.sideWidth()) }), s.Height(s.Fill), s.MinWidth(0)).Children(a.previewPanel)
 			})
 		})
 	})
@@ -404,38 +439,31 @@ func (a *App) pageHeight() float32 {
 }
 
 func (a *App) pageWidth() float32 {
-	_, _, _, _, pageW, _ := a.pageMetrics()
+	_, _, _, _, _, pageW, _ := a.pageMetrics()
 	return pageW
 }
 
 func (a *App) sideWidth() float32 {
-	_, _, sideW, _, _, _ := a.pageMetrics()
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
 	return sideW
 }
 
 func (a *App) rulesWidth() float32 {
-	_, rulesW, _, _, _, _ := a.pageMetrics()
+	_, rulesW, _, _, _, _, _ := a.pageMetrics()
 	return rulesW
 }
 
 func (a *App) fieldsWidth() float32 {
-	_, _, _, fieldsW, _, _ := a.pageMetrics()
+	_, _, _, fieldsW, _, _, _ := a.pageMetrics()
 	return fieldsW
 }
 
 func (a *App) newFieldsWidth() float32 {
-	_, rulesW, _, _, _, _ := a.pageMetrics()
-	w := rulesW * 0.22
-	if w < 180 {
-		w = 180
-	}
-	if w > 220 {
-		w = 220
-	}
-	return w
+	_, _, _, _, newW, _, _ := a.pageMetrics()
+	return newW
 }
 
-func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX float32) {
+func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, newW, pageW, scrollX float32) {
 	viewport = a.vw.Get()
 	if viewport <= 0 {
 		viewport = a.c.Size().Peek().Width
@@ -443,85 +471,71 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX fl
 	if viewport <= 0 {
 		viewport = 900
 	}
-	rulesW = viewport * 0.56
-	if rulesW > 860 {
-		rulesW = 860
+	avail := viewport - 50
+	if avail < 300 {
+		avail = 300
 	}
-	if rulesW < 520 {
-		rulesW = 520
-	}
-	if max := viewport - 30 - 220; rulesW > max {
-		rulesW = max
-	}
-	if rulesW < 360 {
-		rulesW = 360
-	}
-	sideW = viewport - rulesW - 30
-	if sideW < 200 {
-		sideW = 200
-	}
-	fieldsW = rulesW * 0.30
-	if fieldsW < 130 {
-		fieldsW = 130
-	}
-	if fieldsW > 230 {
-		fieldsW = 230
-	}
-	if fieldsW > rulesW-70 {
-		fieldsW = rulesW - 70
-	}
-	if fieldsW < 110 {
-		fieldsW = 110
-	}
-	newW := rulesW * 0.22
-	if newW < 180 {
-		newW = 180
-	}
-	if newW > 220 {
-		newW = 220
-	}
-	if minRulesW := fieldsW + newW + 300 + 20; rulesW < minRulesW {
-		rulesW = minRulesW
-	}
-	pageW = sideW*2 + rulesW + 40
+	unit := avail / 10
+	sideW = unit * 4
+	fieldsW = unit * 1.8
+	rulesW = unit * 2.4
+	newW = unit * 1.8
+	pageW = sideW*2 + fieldsW + rulesW + newW + 60
 	scrollX = sideW + 10
 	return
 }
 
 func (a *App) scrollToTab() {
-	viewport, _, _, _, pageW, _ := a.pageMetrics()
-	x := pageW - viewport
-	if x < 0 {
-		x = 0
+	half := a.vw.Peek() / 2
+	if a.collapsed.Peek() {
+		if a.tab.Peek() == 0 {
+			a.tabThumb.Set(ui.Point{})
+		} else {
+			a.tabThumb.Set(ui.Point{X: half})
+		}
+		a.pageEl.ScrollTo(0, 0, ui.Smooth)
+		return
+	}
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	if a.tab.Peek() == 0 {
+		a.tabThumb.Set(ui.Point{})
+		a.pageEl.ScrollTo(0, 0, ui.Smooth)
+		return
+	}
+	a.tabThumb.Set(ui.Point{X: half})
+	a.pageEl.ScrollTo(sideW+10, 0, ui.Smooth)
+}
+
+func (a *App) realignTab() {
+	if !a.pageSet || !a.hasTable() {
+		return
+	}
+	half := a.vw.Peek() / 2
+	if a.collapsed.Peek() {
+		if a.tab.Peek() == 0 {
+			a.tabThumb.Set(ui.Point{})
+		} else {
+			a.tabThumb.Set(ui.Point{X: half})
+		}
+		a.pageEl.ScrollTo(0, 0)
+		return
 	}
 	if a.tab.Peek() == 0 {
-		x = 0
+		a.tabThumb.Set(ui.Point{})
+		a.pageEl.ScrollTo(0, 0)
+		return
 	}
-	a.pageEl.ScrollTo(x, 0, ui.Smooth)
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	a.tabThumb.Set(ui.Point{X: half})
+	a.pageEl.ScrollTo(sideW+10, 0)
 }
 
 // rulesWorkspace is the fixed middle pane: source fields, transformation
 // rules, and the resulting field list.
-func (a *App) rulesWorkspace() {
-	ui.Row().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Align(s.Stretch),
-	).Children(func() {
-		ui.Box().Style(
-			s.Width(func() s.Length { return s.Px(a.fieldsWidth()) }),
-			s.Height(s.Fill), s.MinWidth(0),
-		).Children(a.fieldsPanel)
-		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(a.rulesPanel)
-		ui.Box().Style(
-			s.Width(func() s.Length { return s.Px(a.newFieldsWidth()) }),
-			s.Height(s.Fill), s.MinWidth(0),
-		).Children(a.newFieldsPanel)
-	})
-}
-
 func (a *App) newFieldsPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(panelHeadStyle).Children(func() {
-			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text("新表字段").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.NoWrap(true))
 				a.countBadge(func() int { return len(a.rules.Get()) })
 			})
@@ -655,39 +669,51 @@ func (a *App) sourcePanel() {
 				}
 				return len(t.Rows)
 			})
-			ui.Text(func() string {
-				t := a.table.Get()
-				if t == nil {
-					return ""
-				}
-				return t.Name
-			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(200), s.SingleLine(true)).Tooltip(func() string {
-				t := a.table.Get()
-				if t == nil {
-					return ""
-				}
-				return t.Name
+			ui.Show(func() bool { return a.sideWidth() >= 280 }, func() {
+				ui.Text(func() string {
+					t := a.table.Get()
+					if t == nil {
+						return ""
+					}
+					return t.Name
+				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(200), s.SingleLine(true)).Tooltip(func() string {
+					t := a.table.Get()
+					if t == nil {
+						return ""
+					}
+					return t.Name
+				})
+				ui.Text(func() string {
+					t := a.table.Get()
+					if t == nil {
+						return ""
+					}
+					if len(t.Rows) > previewLimit {
+						return fmt.Sprintf("%d 列 · 预览前 %d 行", len(t.Fields), previewLimit)
+					}
+					return fmt.Sprintf("%d 列 · 全部 %d 行", len(t.Fields), len(t.Rows))
+				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
-			ui.Text(func() string {
-				t := a.table.Get()
-				if t == nil {
-					return ""
-				}
-				if len(t.Rows) > previewLimit {
-					return fmt.Sprintf("%d 列 · 预览前 %d 行", len(t.Fields), previewLimit)
-				}
-				return fmt.Sprintf("%d 列 · 全部 %d 行", len(t.Fields), len(t.Rows))
-			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.Spacer()
-			ui.Text("只读").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			ui.Button("").Label("收起转换规则").Style(miniIconBtnStyle).Tooltip(func() string {
+				if a.collapsed.Get() {
+					return "展开转换规则"
+				}
+				return "收起转换规则"
+			}).OnClick(a.ToggleCollapsed).Children(func() {
+				ui.Icon(iconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Show(func() bool { return a.sideWidth() >= 260 }, func() {
+				ui.Text("只读").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			})
 		})
 		ui.DynamicOn(a.layout.Get, func(_ int) {
-			a.sourceTable()
+			a.sourceTable(previewLimit)
 		})
 	})
 }
 
-func (a *App) sourceTable() {
+func (a *App) sourceTable(limit int) {
 	t := a.currentTable()
 	if len(t.Fields) == 0 {
 		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -696,8 +722,8 @@ func (a *App) sourceTable() {
 		return
 	}
 	n := len(t.Rows)
-	if n > previewLimit {
-		n = previewLimit
+	if limit > 0 && n > limit {
+		n = limit
 	}
 	items := make([]int, n)
 	for i := range items {
@@ -738,7 +764,7 @@ func (a *App) sourceTable() {
 func (a *App) fieldsPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(panelHeadStyle).Children(func() {
-			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text("源表字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 				a.countBadge(func() int { return len(a.table.Get().Fields) })
 			})
@@ -859,8 +885,8 @@ func typeColor(t converter.ValueType) s.Color {
 
 func (a *App) rulesPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Row().Style(panelHeadStyle, s.Align(s.Center)).Children(func() {
-			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.NoWrap(true))
 			a.countBadge(func() int { return len(a.rules.Get()) })
 			ui.Spacer()
 			ui.MenuButton("规则", func(m *ui.Menu) {
@@ -909,17 +935,16 @@ func (a *App) ruleCard(m *RuleModel) {
 		return s.Of()
 	}))
 	card.Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(20))
-			ui.Text("生成方式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.SelectNamed(m.transform, transformIDs, transformName).
-				Label("生成方式").Style(inputStyle, s.Grow(1), s.MinWidth(120)).
+				Label("生成方式").Style(inputStyle, s.Grow(1), s.MinWidth(90)).
 				OnChange(func() { a.transformChanged(m, fields) })
 			ui.Button("").Label("删除规则").Style(iconBtnStyle).OnClick(func() { a.DeleteRule(m.id) }).Tooltip("删除规则").Children(func() {
 				ui.Icon(iconTrash).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 			})
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Show(m.isJSON, func() {
 				ui.MultiSelect(m.jsonFields, names).Label("组合列").Placeholder("选择要组合的列").
 					Style(inputStyle, s.Grow(1), s.MinWidth(120)).
@@ -938,7 +963,7 @@ func (a *App) ruleCard(m *RuleModel) {
 			ti := ui.TextInput(m.target)
 			ti.Placeholder("输出列名")
 			ti.Label("输出列名")
-			ti.Style(inputStyle, s.Grow(1), s.MinWidth(110))
+			ti.Style(inputStyle, s.Grow(1), s.MinWidth(80))
 			ti.OnChange(func() {
 				m.autoTarget = false
 				a.layoutChanged()
@@ -946,12 +971,12 @@ func (a *App) ruleCard(m *RuleModel) {
 			m.targetEl = ti
 		})
 		ui.Show(func() bool { return !m.isJSON() }, func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				a.paramControls(m, names)
 			})
 		})
 		ui.Show(m.isJSON, func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text("JSON").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				ui.Text("缩进").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				ui.SelectNamed(m.jsonIndent, []string{"2", "4"}, func(v string) string {
@@ -959,7 +984,7 @@ func (a *App) ruleCard(m *RuleModel) {
 				}).Label("JSON 缩进").Style(inputStyle, s.Width(96)).OnChange(func() { a.cellsChanged() })
 				ui.Checkbox(m.parseJSON, "解析嵌套 JSON").Style(s.FontSize(11.5)).OnChange(func() { a.cellsChanged() })
 			})
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text("新旧字段 key 映射").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				ui.SelectNamed(m.jsonMode, []string{"rows", "text"}, func(v string) string {
 					if v == "text" {
@@ -1024,7 +1049,7 @@ func (a *App) paramControls(m *RuleModel, names []string) {
 		ui.Text("清除千分位、货币符号与空格").Style(hintStyle)
 	})
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformNone) }, func() {
-		ui.Text("不做转换，只按目标类型输出").Style(hintStyle)
+		ui.Text("不做处理，原值直接输出").Style(hintStyle)
 	})
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCase) }, func() {
 		ui.Text("大小写").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
@@ -1062,7 +1087,7 @@ func (a *App) paramControls(m *RuleModel, names []string) {
 // Each editor is wrapped in Show so changing the transform swaps it.
 func (a *App) paramBlocks(m *RuleModel) {
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformMap) }, func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text("编辑方式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.SelectNamed(m.mapMode, []string{"rows", "text"}, func(v string) string {
 				if v == "text" {
@@ -1088,7 +1113,7 @@ func (a *App) paramBlocks(m *RuleModel) {
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCompare) }, func() {
 		ui.TextInput(m.compare).Placeholder("如 {service}:{intent} == {模型输出}").Label("比较表达式").
 			Style(inputStyle).OnChange(func() { a.cellsChanged() })
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text("结果显示").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.SelectNamed(m.compareStyle, compareStyles, compareStyleLabel).Label("比较结果显示").
 				Style(inputStyle, s.Width(100)).OnChange(func() { a.cellsChanged() })
@@ -1313,17 +1338,27 @@ func (a *App) previewPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Button("").Label("收起转换规则").Style(miniIconBtnStyle).Tooltip(func() string {
+					if a.collapsed.Get() {
+						return "展开转换规则"
+					}
+					return "收起转换规则"
+				}).OnClick(a.ToggleCollapsed).Children(func() {
+					ui.Icon(iconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				})
 				ui.Text("新表预览").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-				ui.Text(func() string {
-					p := a.preview.Get()
-					if p == nil {
-						return ""
-					}
-					if p.PreviewLen < p.TotalRows {
-						return fmt.Sprintf("前 %d 行", p.PreviewLen)
-					}
-					return fmt.Sprintf("全部 %d 行", p.TotalRows)
-				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				ui.Show(func() bool { return a.sideWidth() >= 220 }, func() {
+					ui.Text(func() string {
+						p := a.preview.Get()
+						if p == nil {
+							return ""
+						}
+						if p.PreviewLen < p.TotalRows {
+							return fmt.Sprintf("前 %d 行", p.PreviewLen)
+						}
+						return fmt.Sprintf("全部 %d 行", p.TotalRows)
+					}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				})
 			})
 			ui.Show(func() bool { return a.sideWidth() >= 480 }, func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -1359,9 +1394,7 @@ func (a *App) previewPanel() {
 			})
 			ui.Spacer()
 			ui.Show(func() bool { return a.sideWidth() >= 300 }, func() {
-				ui.Checkbox(a.showOrig, "对比原值").Style(s.FontSize(11.5), s.NoWrap(true))
-			}, func() {
-				ui.Checkbox(a.showOrig, "").Label("对比原值").Tooltip("对比原值").Style(s.NoWrap(true))
+
 			})
 		})
 		ui.DynamicOn(a.layout.Get, func(_ int) {
@@ -1433,9 +1466,6 @@ func (a *App) previewTable() {
 			}
 			if v == "" {
 				return "—"
-			}
-			if a.showOrig.Get() && strings.TrimSpace(c.Raw) != "" {
-				return v + "   ← " + c.Raw
 			}
 			return v
 		}).Style(s.FontSize(11.5), s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
@@ -1528,7 +1558,7 @@ func (a *App) dialogs() {
 			for _, row := range [][2]string{
 				{"打开源表", "Ctrl O"}, {"导出新表", "Ctrl S"},
 				{"导出规则", "Ctrl Shift E"}, {"导入规则", "Ctrl Shift I"},
-				{"添加转换字段", "Ctrl Shift N"}, {"对比原值", "Ctrl D"},
+				{"新建空列", "Ctrl Shift N"},
 				{"设置", "Ctrl ,"}, {"全屏 / 还原", "F11"}, {"关闭对话框", "Esc"},
 			} {
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
