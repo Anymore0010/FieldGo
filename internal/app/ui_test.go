@@ -184,6 +184,34 @@ func TestNewTableFieldsPanelAlwaysVisible(t *testing.T) {
 	}
 }
 
+func TestResizeKeepsPageScroll(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if err := tt.Click("新表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(700 * time.Millisecond)
+	tt.Frame()
+	before := a.pageScroll.X()
+	if before <= 0 {
+		t.Fatalf("expected page to scroll after switching tab, got %v", before)
+	}
+	w1 := a.pageWidth()
+	tt.Resize(1100, 800)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if w1 == a.pageWidth() {
+		t.Fatalf("expected page width to change after resize")
+	}
+	if got := a.pageScroll.X(); got == 0 {
+		t.Fatalf("page scroll was reset after resize")
+	}
+}
+
 func TestFieldClickKeepsPageStill(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()

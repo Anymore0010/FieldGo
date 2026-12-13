@@ -64,6 +64,9 @@ type App struct {
 	settingsMu    sync.Mutex
 	settingsDirty bool
 	pageEl        ui.Element
+	pageScroll    *ui.ScrollState
+	vw            *ui.Signal[float32]
+	vh            *ui.Signal[float32]
 }
 
 // New prepares an empty first screen. The last source table is restored by
@@ -85,6 +88,9 @@ func New() *App {
 		aboutOpen:     ui.NewSignal(false),
 		shortcutsOpen: ui.NewSignal(false),
 		settingsOpen:  ui.NewSignal(false),
+		pageScroll:    ui.NewScrollState(),
+		vw:            ui.NewSignal(float32(0)),
+		vh:            ui.NewSignal(float32(0)),
 		zoomPercent:   ui.NewSignal(st.Zoom * 100),
 		appearance:    ui.NewSignal(appearanceIndex(st.Appearance)),
 		tab:           ui.NewSignal(0),

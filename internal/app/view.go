@@ -161,7 +161,15 @@ func (a *App) View() {
 	// settings dialog is built with the others below
 	// Restore the saved rules after the first view is built: applying them
 	// writes signals, which the view body must not do.
-	ui.Watch(func() int { return a.tab.Get()*1000000 + int(a.c.Size().Get().Width) }, func(_, _ int) {
+	ui.Watch(func() [2]int {
+		sz := a.c.Size().Get()
+		return [2]int{int(sz.Width), int(sz.Height)}
+	}, func(_, _ [2]int) {
+		sz := a.c.Size().Peek()
+		a.vw.Set(sz.Width)
+		a.vh.Set(sz.Height)
+	})
+	ui.Watch(a.tab.Get, func(_, _ int) {
 		a.c.Post(a.scrollToTab)
 	})
 	a.c.Post(func() {
@@ -355,39 +363,83 @@ func (a *App) tabButton(label string, idx int) {
 // page is one continuous horizontal surface: 源表 | 源表字段/转换规则/新表字段 | 新表. The tabs
 // scroll to either side; the middle stays between them with a fixed width.
 func (a *App) page() {
-	size := a.c.Size()
-	ui.DynamicOn(func() int {
-		sz := size.Get()
-		return int(sz.Width)*10000 + int(sz.Height)
-	}, func(_ int) {
-		_, rulesW, sideW, fieldsW, pageW, _ := a.pageMetrics()
-		pageH := size.Peek().Height - 36 - 38
-		if pageH < 220 {
-			pageH = 220
-		}
+	ui.Box().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
+		s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
+	).Ref(&a.pageEl).TrackScroll(a.pageScroll).Children(func() {
+		// Dynamic sizes keep the scroll container mounted across window
+		// resizes, so the current scroll position is not reset.
 		ui.Box().Style(
-			s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
-			s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
-		).Ref(&a.pageEl).Children(func() {
-			// The explicit page-sized box gives the scroll container its full
-			// extent; the row inside does not rely on the viewport's width.
-			ui.Box().Style(s.Width(pageW), s.Height(pageH)).Children(func() {
-				ui.Row().Style(
-					s.Width(pageW), s.Height(pageH), s.Padding(10), s.Gap(10), s.Align(s.Stretch),
-				).Children(func() {
-					ui.Box().Style(s.Width(sideW), s.Height(s.Fill), s.MinWidth(0)).Children(a.sourcePanel)
-					ui.Box().Style(s.Width(rulesW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-						a.rulesWorkspace(fieldsW, rulesW)
-					})
-					ui.Box().Style(s.Width(sideW), s.Height(s.Fill), s.MinWidth(0)).Children(a.previewPanel)
-				})
+			s.Width(func() s.Length { return s.Px(a.pageWidth()) }),
+			s.Height(func() s.Length { return s.Px(a.pageHeight()) }),
+		).Children(func() {
+			ui.Row().Style(
+				s.Width(func() s.Length { return s.Px(a.pageWidth()) }),
+				s.Height(func() s.Length { return s.Px(a.pageHeight()) }),
+				s.Padding(10), s.Gap(10), s.Align(s.Stretch),
+			).Children(func() {
+				ui.Box().Style(
+					s.Width(func() s.Length { return s.Px(a.sideWidth()) }),
+					s.Height(s.Fill), s.MinWidth(0),
+				).Children(a.sourcePanel)
+				ui.Box().Style(
+					s.Width(func() s.Length { return s.Px(a.rulesWidth()) }),
+					s.Height(s.Fill), s.MinWidth(0),
+				).Children(a.rulesWorkspace)
+				ui.Box().Style(
+					s.Width(func() s.Length { return s.Px(a.sideWidth()) }),
+					s.Height(s.Fill), s.MinWidth(0),
+				).Children(a.previewPanel)
 			})
 		})
 	})
 }
 
+func (a *App) pageHeight() float32 {
+	h := a.vh.Get() - 36 - 38
+	if h < 220 {
+		h = 220
+	}
+	return h
+}
+
+func (a *App) pageWidth() float32 {
+	_, _, _, _, pageW, _ := a.pageMetrics()
+	return pageW
+}
+
+func (a *App) sideWidth() float32 {
+	_, _, sideW, _, _, _ := a.pageMetrics()
+	return sideW
+}
+
+func (a *App) rulesWidth() float32 {
+	_, rulesW, _, _, _, _ := a.pageMetrics()
+	return rulesW
+}
+
+func (a *App) fieldsWidth() float32 {
+	_, _, _, fieldsW, _, _ := a.pageMetrics()
+	return fieldsW
+}
+
+func (a *App) newFieldsWidth() float32 {
+	_, rulesW, _, _, _, _ := a.pageMetrics()
+	w := rulesW * 0.22
+	if w < 180 {
+		w = 180
+	}
+	if w > 220 {
+		w = 220
+	}
+	return w
+}
+
 func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX float32) {
-	viewport = a.c.Size().Peek().Width
+	viewport = a.vw.Get()
+	if viewport <= 0 {
+		viewport = a.c.Size().Peek().Width
+	}
 	if viewport <= 0 {
 		viewport = 900
 	}
@@ -450,28 +502,23 @@ func (a *App) scrollToTab() {
 
 // rulesWorkspace is the fixed middle pane: source fields, transformation
 // rules, and the resulting field list.
-func (a *App) rulesWorkspace(fieldsW, rulesW float32) {
-	newW := rulesW * 0.22
-	if newW < 180 {
-		newW = 180
-	}
-	if newW > 220 {
-		newW = 220
-	}
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
-		ui.Box().Style(s.Width(fieldsW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-			a.fieldsPanel()
-		})
-		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-			a.rulesPanel()
-		})
-		ui.Box().Style(s.Width(newW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
-			a.newFieldsPanel(newW)
-		})
+func (a *App) rulesWorkspace() {
+	ui.Row().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Align(s.Stretch),
+	).Children(func() {
+		ui.Box().Style(
+			s.Width(func() s.Length { return s.Px(a.fieldsWidth()) }),
+			s.Height(s.Fill), s.MinWidth(0),
+		).Children(a.fieldsPanel)
+		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(a.rulesPanel)
+		ui.Box().Style(
+			s.Width(func() s.Length { return s.Px(a.newFieldsWidth()) }),
+			s.Height(s.Fill), s.MinWidth(0),
+		).Children(a.newFieldsPanel)
 	})
 }
 
-func (a *App) newFieldsPanel(width float32) {
+func (a *App) newFieldsPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(panelHeadStyle).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
@@ -1074,7 +1121,6 @@ func (a *App) sourceChanged(m *RuleModel) {
 }
 
 func (a *App) previewPanel() {
-	_, _, sideW, _, _, _ := a.pageMetrics()
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -1090,7 +1136,7 @@ func (a *App) previewPanel() {
 					return fmt.Sprintf("全部 %d 行", p.TotalRows)
 				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
-			ui.Show(func() bool { return sideW >= 480 }, func() {
+			ui.Show(func() bool { return a.sideWidth() >= 480 }, func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					a.stat(func() string {
 						t := a.table.Get()
@@ -1123,7 +1169,7 @@ func (a *App) previewPanel() {
 				})
 			})
 			ui.Spacer()
-			ui.Show(func() bool { return sideW >= 300 }, func() {
+			ui.Show(func() bool { return a.sideWidth() >= 300 }, func() {
 				ui.Checkbox(a.showOrig, "对比原值").Style(s.FontSize(11.5), s.NoWrap(true))
 			}, func() {
 				ui.Checkbox(a.showOrig, "").Label("对比原值").Tooltip("对比原值").Style(s.NoWrap(true))
