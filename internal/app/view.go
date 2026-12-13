@@ -543,7 +543,7 @@ func (a *App) newFieldList() {
 	q := strings.ToLower(strings.TrimSpace(a.newQuery.Peek()))
 	var items []*RuleModel
 	for _, m := range all {
-		name := strings.ToLower(strings.ReplaceAll(m.target.Get(), "\n", " "))
+		name := strings.ToLower(strings.ReplaceAll(m.target.Peek(), "\n", " "))
 		typ := strings.ToLower(newFieldTypeLabel(m))
 		if q != "" && !strings.Contains(name, q) && !strings.Contains(typ, q) && !strings.Contains(fmt.Sprint(m.pos+1), q) {
 			continue
@@ -562,11 +562,11 @@ func (a *App) newFieldList() {
 }
 
 func newFieldTypeLabel(m *RuleModel) string {
-	return converter.TransformLabel(converter.Transform(m.transform.Get()))
+	return converter.TransformLabel(converter.Transform(m.transform.Peek()))
 }
 
 func newFieldTypeGlyph(m *RuleModel) string {
-	switch converter.Transform(m.transform.Get()) {
+	switch converter.Transform(m.transform.Peek()) {
 	case converter.TransformJSON:
 		return "{}"
 	case converter.TransformCompare:
@@ -585,7 +585,7 @@ func newFieldTypeGlyph(m *RuleModel) string {
 }
 
 func newFieldTypeColor(m *RuleModel) s.Color {
-	switch converter.Transform(m.transform.Get()) {
+	switch converter.Transform(m.transform.Peek()) {
 	case converter.TransformJSON, converter.TransformNumber:
 		return s.Palette.Accent
 	case converter.TransformCompare:
@@ -599,7 +599,7 @@ func newFieldTypeColor(m *RuleModel) s.Color {
 
 func (a *App) newFieldRow(m *RuleModel) {
 	active := func() bool { return a.activeRule.Get() == m.id }
-	label := strings.TrimSpace(m.target.Get())
+	label := strings.TrimSpace(m.target.Peek())
 	if label == "" {
 		label = "未命名"
 	}
@@ -1227,7 +1227,7 @@ func (a *App) jsonModeChanged(m *RuleModel) {
 }
 
 func (a *App) jsonKeyRows(m *RuleModel) {
-	fields := m.jsonFields.Get()
+	fields := m.jsonFields.Peek()
 	if len(fields) == 0 {
 		ui.Text("先选择组合列，再设置 key 映射").Style(hintStyle)
 		return
@@ -1290,7 +1290,7 @@ func (a *App) sourceChanged(m *RuleModel) {
 			m.target.Set(a.uniqueOutputName("新字段"))
 			m.autoTarget = true
 		}
-		switch converter.Transform(m.transform.Get()) {
+		switch converter.Transform(m.transform.Peek()) {
 		case converter.TransformConstant, converter.TransformTemplate, converter.TransformJSON, converter.TransformCompare, converter.TransformCombine:
 		default:
 			m.transform.Set(string(converter.TransformConstant))
