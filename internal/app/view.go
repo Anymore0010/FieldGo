@@ -1,0 +1,955 @@
+package app
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/Anymore0010/fieldgo/internal/converter"
+)
+
+var (
+	iconGrid   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4" fill="currentColor"/></svg>`))
+	iconFile   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H7a1.7 1.7 0 0 0-1.7 1.7v14.6A1.7 1.7 0 0 0 7 21h10a1.7 1.7 0 0 0 1.7-1.7V8.7z"/><path d="M13 3v5.7h5.7"/></svg>`))
+	iconImport = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>`))
+	iconExport = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>`))
+	iconPlus   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`))
+	iconTrash  = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.6A1.6 1.6 0 0 1 11.1 4h1.8a1.6 1.6 0 0 1 1.6 1.6V7"/><path d="M6.6 7 7.5 19a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5L17.4 7"/><path d="M10.2 11v5.6M13.8 11v5.6"/></svg>`))
+	iconArrow  = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 7 5 5-5 5"/></svg>`))
+	iconCheck  = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="m8.3 12.3 2.5 2.4 4.9-5"/></svg>`))
+	iconSave   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4"/><path d="M8 20v-6h8v6"/></svg>`))
+	iconOpen   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h6l2 2h10v9H3z"/><path d="M3 10h18"/></svg>`))
+	iconMinus  = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 6h8"/></svg>`))
+	iconMax    = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`))
+	iconClose  = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4"/></svg>`))
+	iconHelp   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.7 9a2.4 2.4 0 0 1 4.7.7c0 1.6-2.4 1.9-2.4 3.5"/><path d="M12 17.3h.01"/></svg>`))
+	iconWarn   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 21 19.6H3z"/><path d="M12 9.4v4.3"/><path d="M12 17.2h.01"/></svg>`))
+
+	rootStyle = s.Of(
+		s.Width(s.Fill), s.Height(s.Fill),
+		s.Background(s.Palette.Background), s.TextColor(s.Palette.Text),
+		s.Direction(s.Vertical),
+	)
+	titlebarStyle = s.Of(
+		s.Width(s.Fill), s.Height(36), s.Direction(s.Horizontal), s.Align(s.Center),
+		s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+	)
+	toolbarStyle = s.Of(
+		s.Width(s.Fill), s.Height(46), s.Padding(0, 12), s.Gap(8),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.MinWidth(0), s.Justify(s.SpaceBetween),
+		s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+	)
+	winBtnStyle = s.Of(
+		s.Width(46), s.Height(36), s.Padding(0), s.Radius(0),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+	)
+	winCloseStyle = s.Of(
+		winBtnStyle,
+		s.Hover(s.Background(s.Hex("#C42B1C")), s.TextColor(s.RGB(255, 255, 255))),
+	)
+	panelStyle = s.Of(
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Radius(8), s.Overflow(s.Clip),
+	)
+	panelHeadStyle = s.Of(s.Padding(10, 12), s.Gap(8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
+	mutedStyle     = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+	hintStyle      = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+	monoStyle      = s.Of(s.Font("Cascadia Mono"), s.FontSize(11.5))
+	cardStyle      = s.Of(
+		s.Padding(12), s.Gap(8),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Radius(7),
+	)
+	inputStyle   = s.Of(s.Height(30), s.FontSize(12), s.Padding(4, 8))
+	iconBtnStyle = s.Of(
+		s.Width(28), s.Height(28), s.Padding(0), s.Radius(5),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
+)
+
+var (
+	transformIDs = []string{
+		string(converter.TransformNone), string(converter.TransformTrim), string(converter.TransformCollapse),
+		string(converter.TransformCase), string(converter.TransformDigits), string(converter.TransformNumber),
+		string(converter.TransformDate), string(converter.TransformMap), string(converter.TransformSplit),
+		string(converter.TransformCombine), string(converter.TransformTemplate), string(converter.TransformConstant),
+		string(converter.TransformCompare), string(converter.TransformJSON),
+	}
+	typeIDs     = []string{"text", "integer", "number", "date", "boolean"}
+	dateFormats = []string{"YYYY-MM-DD", "YYYY/MM/DD", "YYYY年MM月DD日", "YYYY-MM-DD HH:mm", "YYYY-MM-DD HH:mm:ss"}
+)
+
+func transformName(v string) string { return converter.TransformLabel(converter.Transform(v)) }
+func typeName(v string) string      { return converter.TypeLabel(converter.ValueType(v)) }
+
+// View builds the window. It runs once; signals update the pieces that change.
+func (a *App) View() {
+	a.c = ui.Current()
+	a.c.SetThemes(lightTheme(), darkTheme())
+	ui.Shortcut(ui.Cmd, ui.KeyO, a.ChooseImport)
+	ui.Shortcut(ui.Cmd, ui.KeyS, a.ChooseExport)
+	ui.Shortcut(ui.Cmd, ui.KeyD, a.ToggleOrig)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, a.ExportRules)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyI, a.ImportRules)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyN, a.AddRule)
+
+	ui.Column().Style(rootStyle).
+		Style(s.Dynamic(func() s.Attr {
+			if a.dropOver.Get() {
+				return s.Of(s.Background(s.Palette.Selection))
+			}
+			return s.Of()
+		})).
+		OnFileDragOver(a.dropOver.Set).
+		OnFileDrop(a.ImportPaths).
+		Children(func() {
+			a.titlebar()
+			a.toolbar()
+			a.page()
+		})
+	a.dialogs()
+	// Restore the saved rules after the first view is built: applying them
+	// writes signals, which the view body must not do.
+	ui.Watch(func() int { return a.tab.Get()*1000000 + int(a.c.Size().Get().Width) }, func(_, _ int) {
+		a.c.Post(a.scrollToTab)
+	})
+	a.c.Post(func() {
+		a.loadPersistedRules()
+		if len(a.savedRules) > 0 && rulesCompatible(a.currentTable().Fields, a.savedRules) {
+			a.setRules(a.savedRules)
+			a.layoutChanged()
+		}
+		a.ready = true
+	})
+}
+
+func (a *App) titlebar() {
+	ui.Row().Style(titlebarStyle).Children(func() {
+		ui.Row().Style(
+			s.Grow(1), s.Height(s.Fill), s.Padding(0, 8, 0, 12),
+			s.Gap(8), s.Align(s.Center), s.MinWidth(0),
+		).DragWindow().Children(func() {
+			ui.Box().Style(s.Width(22), s.Height(22), s.Radius(5), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(iconGrid).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
+			})
+			ui.Text("FieldGo").Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.NoWrap(true))
+			ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Border))
+			ui.Icon(iconFile).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			ui.Text(func() string {
+				t := a.table.Get()
+				if t == nil {
+					return ""
+				}
+				return t.Name
+			}).Style(s.FontSize(11.5), s.SingleLine(true), s.MaxWidth(260))
+			size := a.c.Size()
+			ui.Show(func() bool { return size.Get().Width >= 1000 }, func() {
+				ui.Text(func() string {
+					t := a.table.Get()
+					if t == nil {
+						return ""
+					}
+					return fmt.Sprintf("%d 行 × %d 列", len(t.Rows), len(t.Fields))
+				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			})
+		})
+		ui.Row().Style(s.NoShrink(true), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Button("").Label("最小化").Style(winBtnStyle).OnClick(func() {
+				if a.win != nil {
+					a.win.Minimize()
+				}
+			}).Children(func() {
+				ui.Icon(iconMinus).Style(s.Width(12), s.Height(12))
+			})
+			ui.Button("").Label("最大化").Style(winBtnStyle).MaximizeButton().OnClick(func() {
+				if a.win != nil {
+					a.win.ToggleMaximize()
+				}
+			}).Children(func() {
+				ui.Icon(iconMax).Style(s.Width(12), s.Height(12))
+			})
+			ui.Button("").Label("关闭").Style(winCloseStyle).OnClick(func() {
+				if a.win != nil {
+					a.win.Close()
+				}
+			}).Children(func() {
+				ui.Icon(iconClose).Style(s.Width(12), s.Height(12))
+			})
+		})
+	})
+}
+
+func (a *App) toolbar() {
+	ui.Row().Style(toolbarStyle).Children(func() {
+		ui.Tabs(a.tab, "原表", "新表").Style(s.Height(46), s.NoShrink(true))
+		ui.Spacer()
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Button("").Label("导出规则").Disabled(a.busy).Style(iconBtnStyle).Tooltip("导出规则文件").OnClick(a.ExportRules).Children(func() {
+				ui.Icon(iconSave).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Button("").Label("导入规则").Disabled(a.busy).Style(iconBtnStyle).Tooltip("从规则文件导入").OnClick(a.ImportRules).Children(func() {
+				ui.Icon(iconOpen).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.MenuButton("预设", func(m *ui.Menu) {
+				m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
+				m.Item("恢复默认规则").OnClick(a.ResetRules)
+				m.Separator()
+				m.Item("上次规则").OnClick(a.ApplySavedRules)
+			}).Disabled(a.busy).Style(s.Height(30), s.FontSize(11.5), s.Padding(4, 8))
+			ui.Button("").Label("导入表格").Disabled(a.busy).Style(inputStyle, s.Gap(6), s.Padding(4, 10)).OnClick(a.ChooseImport).Children(func() {
+				ui.Icon(iconImport).Style(s.Width(15), s.Height(15))
+				ui.Text("导入")
+			})
+			ui.PrimaryButton("").Label("导出转换结果").Disabled(a.busy).Style(s.Height(30), s.Gap(6), s.Padding(4, 12)).OnClick(a.ChooseExport).Children(func() {
+				ui.Icon(iconExport).Style(s.Width(15), s.Height(15))
+				ui.Text("导出")
+			})
+			ui.Button("").Label("帮助").Style(iconBtnStyle).Tooltip("帮助").Menu(func(m *ui.Menu) {
+				m.Item("关于 FieldGo").OnClick(func() { a.aboutOpen.Set(true) })
+				m.Item("键盘快捷键").OnClick(func() { a.shortcutsOpen.Set(true) })
+			}).Children(func() {
+				ui.Icon(iconHelp).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+	})
+}
+
+// page is one continuous horizontal surface: 原表 | 转换规则 | 新表. The tabs
+// scroll to either side; the middle stays between them with a fixed width.
+func (a *App) page() {
+	ui.DynamicOn(func() int { return int(a.c.Size().Get().Width) }, func(_ int) {
+		_, rulesW, sideW, fieldsW, pageW, _ := a.pageMetrics()
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
+			s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
+		).Ref(&a.pageEl).Children(func() {
+			// The explicit page-sized box gives the scroll container its full
+			// extent; the row inside does not rely on the viewport's width.
+			ui.Box().Style(s.Width(pageW), s.Height(s.Fill)).Children(func() {
+				ui.Row().Style(
+					s.Width(pageW), s.Height(s.Fill), s.Padding(10), s.Gap(10), s.Align(s.Stretch),
+				).Children(func() {
+					ui.Box().Style(s.Width(sideW), s.Height(s.Fill), s.MinWidth(0)).Children(a.sourcePanel)
+					ui.Box().Style(s.Width(rulesW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+						a.rulesWorkspace(fieldsW)
+					})
+					ui.Box().Style(s.Width(sideW), s.Height(s.Fill), s.MinWidth(0)).Children(a.previewPanel)
+				})
+			})
+		})
+	})
+}
+
+func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX float32) {
+	viewport = a.c.Size().Peek().Width
+	if viewport <= 0 {
+		viewport = 900
+	}
+	rulesW = viewport * 0.56
+	if rulesW > 860 {
+		rulesW = 860
+	}
+	if rulesW < 520 {
+		rulesW = 520
+	}
+	if max := viewport - 30 - 220; rulesW > max {
+		rulesW = max
+	}
+	if rulesW < 380 {
+		rulesW = 380
+	}
+	sideW = viewport - rulesW - 30
+	if sideW < 200 {
+		sideW = 200
+		rulesW = viewport - sideW - 30
+	}
+	fieldsW = rulesW * 0.30
+	if fieldsW < 150 {
+		fieldsW = 150
+	}
+	if fieldsW > 230 {
+		fieldsW = 230
+	}
+	pageW = sideW*2 + rulesW + 40
+	scrollX = sideW + 10
+	return
+}
+
+func (a *App) scrollToTab() {
+	_, _, _, _, _, x := a.pageMetrics()
+	if a.tab.Peek() == 0 {
+		x = 0
+	}
+	a.pageEl.ScrollTo(x, 0, ui.Smooth)
+}
+
+// rulesWorkspace is the fixed middle pane: source fields on the left, rule
+// cards on the right.
+func (a *App) rulesWorkspace(fieldsW float32) {
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), s.Align(s.Stretch)).Children(func() {
+		ui.Box().Style(s.Width(fieldsW), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+			a.fieldsPanel()
+		})
+		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+			a.rulesPanel()
+		})
+	})
+}
+
+// sourcePanel shows the imported table as it is, for reference while mapping.
+func (a *App) sourcePanel() {
+	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(7)).Children(func() {
+			ui.Text("原表").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+			a.countBadge(func() int {
+				t := a.table.Get()
+				if t == nil {
+					return 0
+				}
+				return len(t.Rows)
+			})
+			ui.Text(func() string {
+				t := a.table.Get()
+				if t == nil {
+					return ""
+				}
+				if len(t.Rows) > previewLimit {
+					return fmt.Sprintf("%d 列 · 预览前 %d 行", len(t.Fields), previewLimit)
+				}
+				return fmt.Sprintf("%d 列 · 全部 %d 行", len(t.Fields), len(t.Rows))
+			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Spacer()
+			ui.Text("只读").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+		})
+		ui.DynamicOn(a.layout.Get, func(_ int) {
+			a.sourceTable()
+		})
+	})
+}
+
+func (a *App) sourceTable() {
+	t := a.currentTable()
+	if len(t.Fields) == 0 {
+		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text("没有数据").Style(hintStyle)
+		})
+		return
+	}
+	n := len(t.Rows)
+	if n > previewLimit {
+		n = previewLimit
+	}
+	items := make([]int, n)
+	for i := range items {
+		items[i] = i
+	}
+	cols := make([]ui.TableColumn, len(t.Fields)+1)
+	cols[0] = ui.TableColumn{Title: "#", Width: 44, RowHeader: true, Fixed: true, Frozen: true}
+	for i, f := range t.Fields {
+		w := float32(100 + len([]rune(f.Name))*7)
+		if w < 100 {
+			w = 100
+		}
+		if w > 240 {
+			w = 240
+		}
+		cols[i+1] = ui.TableColumn{Title: f.Name, ID: f.Name, Width: w, MinWidth: 80}
+	}
+	rows := t.Rows
+	ui.Table(items, func(i int) int { return i }, cols, func(i, col int) {
+		if col == 0 {
+			ui.Text(strconv.Itoa(i+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
+			return
+		}
+		v := ""
+		if i < len(rows) && col-1 < len(rows[i]) {
+			v = rows[i][col-1]
+		}
+		if strings.TrimSpace(v) == "" {
+			ui.Text("—").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			return
+		}
+		ui.Text(v).Style(s.FontSize(11.5), s.SingleLine(true)).Tooltip(v)
+	}).RowHeight(32).VirtualColumns().RowLabel(func(i int) string {
+		return fmt.Sprintf("第 %d 行", i+1)
+	}).Label("原始数据").Style(s.Width(s.Fill), s.Grow(1))
+}
+
+func (a *App) fieldsPanel() {
+	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(panelHeadStyle).Children(func() {
+			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+				ui.Text("源字段").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+				a.countBadge(func() int { return len(a.table.Get().Fields) })
+			})
+			ui.TextInput(a.query).Placeholder("搜索字段").Label("搜索字段").Style(inputStyle)
+			ui.Text("点击字段，高亮使用它的规则").Style(hintStyle)
+		})
+		ui.ScrollView().Style(s.Padding(8), s.Gap(1), s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.DynamicOn(func() string {
+				return fmt.Sprintf("%d|%s", a.layout.Get(), a.query.Get())
+			}, func(_ string) {
+				a.fieldList()
+			})
+		})
+	})
+}
+
+func (a *App) fieldList() {
+	t := a.currentTable()
+	q := strings.ToLower(strings.TrimSpace(a.query.Peek()))
+	var items []converter.Field
+	for _, f := range t.Fields {
+		if q == "" || strings.Contains(strings.ToLower(f.Name), q) || strings.Contains(strings.ToLower(fmt.Sprint(f.Column+1)), q) {
+			items = append(items, f)
+		}
+	}
+	if len(items) == 0 {
+		ui.Box().Style(s.Padding(18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text("没有匹配的字段").Style(hintStyle)
+		})
+		return
+	}
+	ui.For(items, func(f converter.Field) int { return f.Column }, func(f converter.Field) {
+		a.fieldRow(f)
+	})
+}
+
+func (a *App) fieldRow(f converter.Field) {
+	active := func() bool { return a.activeSource.Get() == f.Name }
+	usage := func() int {
+		p := a.preview.Get()
+		if p == nil {
+			return 0
+		}
+		return p.Usage[f.Name]
+	}
+	ui.Button("").Label(f.Name).Style(
+		s.Width(s.Fill), s.Padding(6, 8), s.Gap(8), s.Radius(5),
+		s.Background(s.Palette.Surface), s.BorderWidth(0),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	).Style(s.Dynamic(func() s.Attr {
+		if active() {
+			return s.Of(s.Background(s.Palette.Selection))
+		}
+		return s.Of()
+	})).OnClick(func() {
+		a.SetActiveSource(f.Name)
+	}).Tooltip(func() string {
+		return fmt.Sprintf("%s · 第 %d 列 · 被 %d 条规则引用", f.Name, f.Column+1, usage())
+	}).Children(func() {
+		ui.Box().Style(
+			s.Width(24), s.Height(20), s.Radius(4), s.Background(s.Palette.SurfaceHover),
+			s.Align(s.Center), s.Justify(s.Center),
+		).Children(func() {
+			ui.Text(typeGlyph(f.Type)).Style(s.FontSize(9.5), s.FontWeight(s.Semibold), s.TextColor(typeColor(f.Type)))
+		})
+		ui.Column().Style(s.Gap(0), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Text(f.Name).Style(s.FontSize(12.5), s.SingleLine(true))
+			ui.Text(fmt.Sprintf("第 %d 列 · %s", f.Column+1, converter.TypeLabel(f.Type))).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		})
+		ui.Text(func() string {
+			n := usage()
+			if n == 0 {
+				return "—"
+			}
+			return fmt.Sprintf("%d×", n)
+		}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+	})
+}
+
+func typeGlyph(t converter.ValueType) string {
+	switch t {
+	case converter.TypeInteger:
+		return "01"
+	case converter.TypeNumber:
+		return "#"
+	case converter.TypeDate:
+		return "日"
+	case converter.TypeBoolean:
+		return "✓"
+	}
+	return "Aa"
+}
+
+func typeColor(t converter.ValueType) s.Color {
+	switch t {
+	case converter.TypeInteger, converter.TypeNumber:
+		return s.Palette.Accent
+	case converter.TypeDate:
+		return s.Palette.Warning
+	case converter.TypeBoolean:
+		return s.Palette.Success
+	}
+	return s.Palette.TextMuted
+}
+
+func (a *App) rulesPanel() {
+	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(panelHeadStyle, s.Align(s.Center)).Children(func() {
+			ui.Text("转换规则").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+			a.countBadge(func() int { return len(a.rules.Get()) })
+			ui.Spacer()
+			ui.Button("").Label("添加转换字段").Style(iconBtnStyle).Tooltip("添加转换字段").OnClick(a.AddRule).Children(func() {
+				ui.Icon(iconPlus).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+		ui.ScrollView().Style(s.Padding(10), s.Gap(10), s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
+				a.ruleCard(m)
+			})
+			ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
+				ui.Box().Style(s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+						ui.Text("还没有转换规则").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+						ui.Text("点右上角的 +，或选择一个预设").Style(hintStyle)
+					})
+				})
+			})
+		})
+	})
+}
+
+func (a *App) ruleCard(m *RuleModel) {
+	fields := a.currentTable().Fields
+	names := make([]string, len(fields))
+	for i, f := range fields {
+		names[i] = f.Name
+	}
+	card := ui.Column().Style(cardStyle)
+	card.Style(s.Dynamic(func() s.Attr {
+		active := a.activeSource.Get()
+		if active != "" && m.usesField(active) {
+			return s.Of(s.BorderColor(s.Palette.Accent))
+		}
+		return s.Of()
+	}))
+	card.Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(20))
+			ui.Text("转换方式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.SelectNamed(m.transform, transformIDs, transformName).
+				Label("转换方式").Style(inputStyle, s.Grow(1), s.MinWidth(120)).
+				OnChange(func() { a.transformChanged(m, fields) })
+			ui.Button("").Label("删除规则").Style(iconBtnStyle).OnClick(func() { a.DeleteRule(m.id) }).Tooltip("删除规则").Children(func() {
+				ui.Icon(iconTrash).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Show(m.isJSON, func() {
+				ui.MultiSelect(m.jsonFields, names).Label("组合列").Placeholder("选择要组合的列").
+					Style(inputStyle, s.Grow(1), s.MinWidth(120)).
+					OnChange(func() { a.cellsChanged() })
+			}, func() {
+				ui.SelectNamed(m.source, names, nil).Label("来源字段").
+					Style(inputStyle, s.Grow(1), s.MinWidth(120)).
+					OnChange(func() { a.sourceChanged(m) })
+			})
+			ui.Icon(iconArrow).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
+			ti := ui.TextInput(m.target)
+			ti.Placeholder("目标字段名")
+			ti.Label("目标字段名")
+			ti.Style(inputStyle, s.Grow(1), s.MinWidth(110))
+			ti.OnChange(func() {
+				m.autoTarget = false
+				a.layoutChanged()
+			})
+			m.targetEl = ti
+		})
+		ui.Show(func() bool { return !m.isJSON() }, func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("目标类型").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				ui.SelectNamed(m.typ, typeIDs, typeName).Label("目标类型").
+					Style(inputStyle, s.Width(88)).OnChange(func() { a.layoutChanged() })
+				a.paramControls(m, names)
+			})
+		})
+		ui.Show(m.isJSON, func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("JSON").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				ui.Text("缩进").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				ui.SelectNamed(m.jsonIndent, []string{"2", "4"}, func(v string) string {
+					return v + " 空格"
+				}).Label("JSON 缩进").Style(inputStyle, s.Width(96)).OnChange(func() { a.cellsChanged() })
+				ui.Checkbox(m.parseJSON, "解析嵌套 JSON").Style(s.FontSize(11.5)).OnChange(func() { a.cellsChanged() })
+			})
+			ui.TextArea(m.jsonMapping).Placeholder("key=源字段，每行一条；留空则用所选列名").Label("JSON 映射").
+				Style(s.Height(64), s.FontSize(11), s.Padding(4, 8)).
+				OnChange(func() { a.cellsChanged() })
+		})
+		a.paramBlocks(m)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("示例").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Width(28), s.NoWrap(true))
+			ui.Text(func() string {
+				c := a.sampleAt(m.pos)
+				if c.Err != "" {
+					return "⚠ " + c.Err
+				}
+				v := c.Short()
+				if v == "" {
+					return "—"
+				}
+				return v
+			}).Style(s.FontSize(11), s.SingleLine(true), s.Grow(1)).Style(s.Dynamic(func() s.Attr {
+				c := a.sampleAt(m.pos)
+				if c.Err != "" {
+					return s.Of(s.TextColor(s.Palette.Danger))
+				}
+				return s.Of(s.TextColor(s.Palette.TextMuted))
+			})).Tooltip(func() string {
+				c := a.sampleAt(m.pos)
+				if c.Err != "" {
+					return c.Err
+				}
+				return c.Text
+			})
+		})
+	})
+	m.card = card
+	m.cardSet = true
+}
+
+func (a *App) paramControls(m *RuleModel, names []string) {
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformTrim) }, func() {
+		ui.Text("合并多余空白并去除首尾").Style(hintStyle)
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCollapse) }, func() {
+		ui.Text("合并多余空白，保留首尾").Style(hintStyle)
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformDigits) }, func() {
+		ui.Text("仅保留 0-9").Style(hintStyle)
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformNumber) }, func() {
+		ui.Text("清除千分位、货币符号与空格").Style(hintStyle)
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformNone) }, func() {
+		ui.Text("不做转换，只按目标类型输出").Style(hintStyle)
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCase) }, func() {
+		ui.Text("大小写").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.SelectNamed(m.caseMode, []string{"upper", "lower"}, func(v string) string {
+			if v == "lower" {
+				return "小写"
+			}
+			return "大写"
+		}).Label("大小写").Style(inputStyle, s.Width(74)).OnChange(func() { a.cellsChanged() })
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformDate) }, func() {
+		ui.Text("格式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.SelectNamed(m.dateFmt, dateFormats, nil).Label("日期格式").
+			Style(inputStyle, s.Width(156)).OnChange(func() { a.cellsChanged() })
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformSplit) }, func() {
+		ui.Text("分隔符").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.TextInput(m.delim).Label("分隔符").Style(inputStyle, s.Width(52)).OnChange(func() { a.cellsChanged() })
+		ui.Text("取第").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.TextInput(m.splitIdx).Label("取第几段").Style(inputStyle, s.Width(42)).OnChange(func() { a.cellsChanged() })
+		ui.Text("段").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCombine) }, func() {
+		ui.Text("附加").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.SelectNamed(m.secondary, names, nil).Label("附加字段").Style(inputStyle, s.Width(120)).OnChange(func() { a.cellsChanged() })
+		ui.Text("连接符").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		ui.TextInput(m.sep).Label("连接符").Style(inputStyle, s.Width(60)).OnChange(func() { a.cellsChanged() })
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformMap) }, func() {
+		// The mapping gets its own row so pasted tables are readable.
+	})
+}
+
+// paramBlocks are the full-width controls, inside the card but below the row.
+// Each editor is wrapped in Show so changing the transform swaps it.
+func (a *App) paramBlocks(m *RuleModel) {
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformMap) }, func() {
+		ui.TextArea(m.mapping).Placeholder("原值=新值，每行一条；也支持 Tab 或逗号分隔").Label("值映射").
+			Style(s.Height(70), s.FontSize(11), s.Padding(4, 8)).OnChange(func() { a.cellsChanged() })
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformTemplate) }, func() {
+		ui.TextInput(m.tmpl).Placeholder("如 {service}:{intent}").Label("模板").Style(inputStyle).OnChange(func() { a.cellsChanged() })
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformConstant) }, func() {
+		ui.TextInput(m.constant).Placeholder("固定值").Label("常量").Style(inputStyle).OnChange(func() { a.cellsChanged() })
+	})
+	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformCompare) }, func() {
+		ui.TextInput(m.compare).Placeholder("如 {service}:{intent} == {模型输出}").Label("比较表达式").
+			Style(inputStyle).OnChange(func() { a.cellsChanged() })
+	})
+}
+
+func (a *App) transformChanged(m *RuleModel, fields []converter.Field) {
+	t := converter.Transform(m.transform.Get())
+	m.defaultForTransform(t, fields)
+	if strings.TrimSpace(m.target.Get()) == "" || m.autoTarget {
+		switch t {
+		case converter.TransformJSON:
+			m.target.Set("JSON")
+			m.autoTarget = false
+		case converter.TransformConstant:
+			m.target.Set("常量")
+			m.autoTarget = false
+		case converter.TransformCompare:
+			m.target.Set("比较结果")
+			m.autoTarget = false
+		case converter.TransformTemplate:
+			m.target.Set("拼接结果")
+			m.autoTarget = false
+		default:
+			if m.source.Get() != "" {
+				m.target.Set(m.source.Get())
+				m.autoTarget = true
+			}
+		}
+	}
+	a.layoutChanged()
+}
+
+func (a *App) sourceChanged(m *RuleModel) {
+	if m.autoTarget || strings.TrimSpace(m.target.Get()) == "" {
+		m.target.Set(m.source.Get())
+		m.autoTarget = true
+	}
+	a.layoutChanged()
+}
+
+func (a *App) previewPanel() {
+	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				ui.Text("实时预览").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+				ui.Text(func() string {
+					p := a.preview.Get()
+					if p == nil {
+						return ""
+					}
+					if p.PreviewLen < p.TotalRows {
+						return fmt.Sprintf("前 %d 行", p.PreviewLen)
+					}
+					return fmt.Sprintf("全部 %d 行", p.TotalRows)
+				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			})
+			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
+				a.stat(func() string {
+					t := a.table.Get()
+					if t == nil {
+						return "0"
+					}
+					return strconv.Itoa(len(t.Rows))
+				}, "数据行")
+				a.stat(func() string {
+					p := a.preview.Get()
+					if p == nil {
+						return "0"
+					}
+					return strconv.Itoa(p.RuleCount)
+				}, "输出字段")
+				a.stat(func() string {
+					p := a.preview.Get()
+					if p == nil {
+						return "0"
+					}
+					return strconv.Itoa(p.Issues)
+				}, "校验问题")
+				a.stat(func() string {
+					p := a.preview.Get()
+					if p == nil {
+						return "100%"
+					}
+					return strconv.Itoa(p.Success) + "%"
+				}, "通过率")
+			})
+			ui.Spacer()
+			ui.Checkbox(a.showOrig, "对比原值").Style(s.FontSize(11.5), s.NoWrap(true))
+		})
+		ui.DynamicOn(a.layout.Get, func(_ int) {
+			a.previewTable()
+		})
+		a.issuesBox()
+	})
+}
+
+func (a *App) stat(value func() string, label string) {
+	ui.Column().Style(s.Gap(0), s.MinWidth(44)).Children(func() {
+		ui.Text(value).Style(s.FontSize(15), s.FontWeight(s.Semibold), s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+	})
+}
+
+func (a *App) previewTable() {
+	rules := append([]*RuleModel(nil), a.rules.Peek()...)
+	p := a.preview.Peek()
+	if len(rules) == 0 {
+		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
+			ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Text("暂无可预览的字段").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+				ui.Text("先在转换规则中添加映射").Style(hintStyle)
+			})
+		})
+		return
+	}
+	rows := 0
+	if p != nil {
+		rows = p.PreviewLen
+	}
+	items := make([]int, rows)
+	for i := range items {
+		items[i] = i
+	}
+	cols := make([]ui.TableColumn, len(rules)+1)
+	cols[0] = ui.TableColumn{Title: "#", Width: 44, RowHeader: true, Fixed: true, Frozen: true}
+	for i, m := range rules {
+		r := m.toConverter()
+		title := converter.TargetName(r)
+		width := float32(104 + len([]rune(title))*7)
+		if width < 110 {
+			width = 110
+		}
+		if width > 260 {
+			width = 260
+		}
+		if r.Transform == converter.TransformJSON {
+			width = 250
+		}
+		cols[i+1] = ui.TableColumn{Title: title, ID: m.id, Width: width, MinWidth: 88}
+	}
+	tb := ui.Table(items, func(i int) int { return i }, cols, func(i, col int) {
+		if col == 0 {
+			ui.Text(strconv.Itoa(i+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
+			return
+		}
+		m := rules[col-1]
+		isJSON := m.isJSONPeek()
+		ui.Text(func() string {
+			c := a.previewAt(i, col-1)
+			v := c.Short()
+			if c.Err != "" {
+				if v == "" {
+					v = "—"
+				}
+				return "⚠ " + v
+			}
+			if v == "" {
+				return "—"
+			}
+			if a.showOrig.Get() && strings.TrimSpace(c.Raw) != "" {
+				return v + "   ← " + c.Raw
+			}
+			return v
+		}).Style(s.FontSize(11.5), s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
+			c := a.previewAt(i, col-1)
+			if c.Err != "" {
+				return s.Of(s.TextColor(s.Palette.Danger))
+			}
+			if isJSON {
+				return s.Of(s.Font("Cascadia Mono"), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+			}
+			return s.Of(s.TextColor(s.Palette.Text))
+		})).Tooltip(func() string {
+			c := a.previewAt(i, col-1)
+			if c.Err != "" {
+				return c.Err + "\n\n" + c.Text
+			}
+			if c.Object != nil {
+				return c.Text
+			}
+			return c.Text
+		})
+	}).RowHeight(34).VirtualColumns().RowLabel(func(i int) string {
+		return fmt.Sprintf("第 %d 行", i+1)
+	}).Label("转换结果预览").Style(s.Width(s.Fill), s.Grow(1))
+	tb.HeaderCell(func(cell ui.Element, col int) {
+		if col == 0 {
+			return
+		}
+		m := rules[col-1]
+		label := converter.TypeLabel(converter.ValueType(m.typ.Peek()))
+		if m.isJSONPeek() {
+			label = "JSON"
+		}
+		ui.Text(" · "+label).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+func (a *App) issuesBox() {
+	ui.Dynamic(func() {
+		p := a.preview.Get()
+		if p == nil || p.Issues == 0 {
+			ui.Row().Style(s.Padding(7, 12), s.Gap(6), s.Align(s.Center), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+				ui.Icon(iconCheck).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Success))
+				ui.Text("全部字段通过校验，可导出").Style(s.FontSize(11), s.TextColor(s.Palette.Success))
+			})
+			return
+		}
+		ui.Column().Style(s.Padding(7, 12), s.Gap(3), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconWarn).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Danger))
+				ui.Text(func() string { return fmt.Sprintf("校验问题 %d", p.Issues) }).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.FontWeight(s.Semibold))
+			})
+			shown := p.IssueList
+			if len(shown) > 4 {
+				shown = shown[:4]
+			}
+			for _, it := range shown {
+				ui.Text(fmt.Sprintf("第 %d 行 · %s：%s", it.Row, it.Target, it.Msg)).
+					Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			}
+			if p.Issues > len(shown) {
+				ui.Text(fmt.Sprintf("另有 %d 条未显示", p.Issues-len(shown))).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			}
+		})
+	})
+}
+
+func (a *App) countBadge(value func() int) {
+	ui.Box().Style(s.Padding(0, 6), s.Radius(9), s.Background(s.Palette.SurfaceHover)).Children(func() {
+		ui.Text(func() string { return strconv.Itoa(value()) }).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+	})
+}
+
+func (a *App) dialogs() {
+	ui.Dialog(a.aboutOpen, func(panel ui.Element) {
+		panel.Label("关于FieldGo").Style(s.Width(410), s.Padding(20))
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(34), s.Height(34), s.Radius(7), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(iconGrid).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.Accent))
+				})
+				ui.Column().Style(s.Gap(0)).Children(func() {
+					ui.Text("FieldGo").Style(s.FontSize(16), s.FontWeight(s.Semibold))
+					ui.Text("版本 " + appVersion + " · 原生桌面版").Style(mutedStyle)
+				})
+			})
+			ui.Text("导入 Excel、CSV 或 JSONL，配置字段映射与转换规则，实时预览并导出。").Style(s.FontSize(12), s.Wrap(true))
+			ui.Text("输入：.xlsx · .xlsm · .xls · .csv · .tsv · .jsonl · .json").Style(mutedStyle, s.Wrap(true))
+			ui.Text("输出：.xlsx · .csv · .tsv · .jsonl · .json").Style(mutedStyle, s.Wrap(true))
+			ui.Text("当前规则自动保存在应用数据中，下次打开或导入同列表格时直接复用；也可以导出 / 导入规则文件。").Style(mutedStyle, s.Wrap(true))
+			ui.Text("所有数据只在本机处理，不会上传。").Style(s.FontSize(12), s.TextColor(s.Palette.Success))
+			ui.Row().Style(s.Justify(s.End)).Children(func() {
+				ui.PrimaryButton("知道了").OnClick(func() { a.aboutOpen.Set(false) })
+			})
+		})
+	})
+	ui.Dialog(a.shortcutsOpen, func(panel ui.Element) {
+		panel.Label("键盘快捷键").Style(s.Width(380), s.Padding(20))
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text("键盘快捷键").Style(s.FontSize(15), s.FontWeight(s.Semibold))
+			for _, row := range [][2]string{
+				{"导入表格", "Ctrl O"}, {"导出转换结果", "Ctrl S"}, {"对比原值", "Ctrl D"},
+				{"添加转换字段", "Ctrl Shift N"}, {"全屏 / 还原", "F11"}, {"关闭对话框", "Esc"},
+			} {
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
+					ui.Text(row[0]).Style(s.FontSize(12))
+					ui.Text(row[1]).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
+				})
+			}
+			ui.Row().Style(s.Justify(s.End)).Children(func() {
+				ui.PrimaryButton("关闭").OnClick(func() { a.shortcutsOpen.Set(false) })
+			})
+		})
+	})
+}

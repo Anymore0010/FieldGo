@@ -1,0 +1,200 @@
+package converter
+
+import (
+	"encoding/csv"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func testTable() *Table {
+	t, err := LoadCSVBytes("t.csv", "", []byte(`name,phone,date,amount,status
+Alice,138-0013-8000,2024/07/03,"1,280.50",paid
+Bob,139 1122 3344,2024年7月5日,860,unpaid
+`))
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func TestParseAndFormat(t *testing.T) {
+	if n, ok := ParseNumber("¥ 1,280.50"); !ok || n != 1280.5 {
+		t.Fatalf("number = %v %v", n, ok)
+	}
+	if got := FormatNumber(1280.5); got != "1,280.50" {
+		t.Fatalf("format = %q", got)
+	}
+	for _, in := range []string{"2024/07/03 14:22", "2024年7月3日", "03.07.2024"} {
+		if _, ok := ParseDate(in); !ok {
+			t.Fatalf("date %q not parsed", in)
+		}
+	}
+	if got := CollapseSpace("  a   b  "); got != "a b" {
+		t.Fatalf("collapse = %q", got)
+	}
+}
+
+func TestTransforms(t *testing.T) {
+	fields := []Field{{Name: "a", Column: 0}, {Name: "b", Column: 1}, {Name: "c", Column: 2}}
+	rules := []Rule{
+		{Source: "a", Target: "trim", Transform: TransformTrim},
+		{Source: "b", Target: "tpl", Transform: TransformTemplate, Params: Params{Template: "x-{a}-{b}"}},
+		{Source: "", Target: "cmp", Transform: TransformCompare, Params: Params{CompareExpr: "{a}:{b} == bo:b"}},
+		{Source: "c", Target: "json", Transform: TransformJSON, Params: Params{JSONFields: []string{"a", "b"}, JSONIndent: 2}},
+	}
+	run := Compile(fields, rules)
+	row := []string{" bo ", "b", "z"}
+	cells := run.ConvertRow(row)
+	if cells[0].Text != "bo" {
+		t.Fatalf("trim = %q", cells[0].Text)
+	}
+	if cells[1].Text != "x-bo-b" {
+		t.Fatalf("template = %q", cells[1].Text)
+	}
+	if cells[2].Text != "是" {
+		t.Fatalf("compare = %q (%s)", cells[2].Text, cells[2].Err)
+	}
+	if !strings.Contains(cells[3].Text, "\"a\": \"bo\"") {
+		t.Fatalf("json = %q", cells[3].Text)
+	}
+	if cells[3].Object == nil {
+		t.Fatal("json object missing")
+	}
+}
+
+func TestCSVEncodingAndDelimiter(t *testing.T) {
+	raw := "\ufeffname\tvalue\r\n\"a,b\"\t1\r\n"
+	tbl, err := LoadCSVBytes("x.csv", "", []byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tbl.Fields) != 2 || tbl.Rows[0][0] != "a,b" {
+		t.Fatalf("table = %+v", tbl)
+	}
+}
+
+func TestJSONL(t *testing.T) {
+	raw := "{\"b\":1,\"a\":\"x\"}\n{\"a\":\"y\",\"c\":true}\n"
+	tbl, err := LoadJSONBytes("x.jsonl", "", []byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tbl.Fields) != 3 || tbl.Fields[0].Name != "b" || tbl.Rows[1][2] != "true" {
+		t.Fatalf("table = %+v", tbl)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "out.jsonl")
+	rules := []Rule{{Source: "b", Target: "n", Type: TypeInteger}, {Source: "a", Target: "text"}}
+	if _, err := SaveJSONL(path, Compile(tbl.Fields, rules), tbl.Rows); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"n":1`) || !strings.Contains(string(data), `"text":"x"`) {
+		t.Fatalf("jsonl = %s", data)
+	}
+}
+
+func TestExcelRoundtrip(t *testing.T) {
+	tbl := testTable()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "out.xlsx")
+	rules := []Rule{
+		{Source: "name", Target: "name"},
+		{Source: "amount", Target: "amount", Type: TypeNumber},
+	}
+	if _, err := SaveXLSX(path, Compile(tbl.Fields, rules), tbl.Rows); err != nil {
+		t.Fatal(err)
+	}
+	back, err := LoadExcel("out.xlsx", path, FormatXLSX)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(back.Rows) != 2 || back.Rows[0][1] != "1280.5" {
+		t.Fatalf("back = %+v", back)
+	}
+}
+
+func TestPreviewLimitAndSamples(t *testing.T) {
+	tbl := testTable()
+	rules := []Rule{{Source: "name", Target: "name"}, {Source: "phone", Target: "phone", Transform: TransformDigits}}
+	p := Compile(tbl.Fields, rules).Preview(tbl.Rows, 1)
+	if p.PreviewLen != 1 || len(p.Rows) != 1 || p.TotalRows != 2 {
+		t.Fatalf("preview = %+v", p)
+	}
+	if p.Samples[1].Text != "13800138000" {
+		t.Fatalf("sample = %q", p.Samples[1].Text)
+	}
+	if p.Usage["name"] != 1 || p.Usage["phone"] != 1 {
+		t.Fatalf("usage = %v", p.Usage)
+	}
+}
+
+var _ = csv.Writer{}
+
+func TestRuleSetRoundtrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rules.json")
+	rules := []Rule{
+		{ID: "a", Source: "订单号", Target: "订单号"},
+		{ID: "b", Source: "", Target: "模型", Transform: TransformCompare, Params: Params{CompareExpr: "{a}:{b} == x"}},
+	}
+	if err := SaveRuleSet(path, "测试规则", rules); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadRuleSet(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Version != 1 || got.Name != "测试规则" || len(got.Rules) != 2 {
+		t.Fatalf("set = %+v", got)
+	}
+	if got.Rules[1].Params.CompareExpr != "{a}:{b} == x" {
+		t.Fatalf("params = %+v", got.Rules[1].Params)
+	}
+}
+
+func TestCollapseKeepsEdges(t *testing.T) {
+	tbl, err := LoadCSVBytes("x.csv", "", []byte("a\n\"  one   two  \"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := Compile(tbl.Fields, []Rule{{Source: "a", Target: "a", Transform: TransformCollapse}}).ConvertRow(tbl.Rows[0])
+	if out[0].Text != " one two " {
+		t.Fatalf("collapse = %q", out[0].Text)
+	}
+}
+
+func TestParseRFC3339(t *testing.T) {
+	d, ok := ParseDate("2026-12-08T15:28:04+08:00")
+	if !ok {
+		t.Fatal("RFC3339 timestamp not parsed")
+	}
+	if got := FormatDate(d, "YYYY-MM-DD HH:mm"); got != "2026-12-08 15:28" {
+		t.Fatalf("formatted = %q", got)
+	}
+}
+
+func TestJSONKeepsAngleBrackets(t *testing.T) {
+	tbl, err := LoadCSVBytes("x.csv", "", []byte("text\n播放歌曲<song0>&&song0=go west\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := []Rule{{Source: "", Target: "out", Transform: TransformJSON, Params: Params{JSONFields: []string{"text"}, JSONIndent: 2}}}
+	cell := Compile(tbl.Fields, rules).ConvertRow(tbl.Rows[0])[0]
+	if strings.Contains(cell.Text, `\u003c`) || !strings.Contains(cell.Text, "<song0>&&song0=go west") {
+		t.Fatalf("json = %q", cell.Text)
+	}
+	path := filepath.Join(t.TempDir(), "x.jsonl")
+	if _, err := SaveJSONL(path, Compile(tbl.Fields, rules), tbl.Rows); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), `\u003c`) || !strings.Contains(string(data), `<song0>&&song0=go west`) {
+		t.Fatalf("jsonl = %s", data)
+	}
+}

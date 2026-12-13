@@ -1,0 +1,52 @@
+// FieldGo is a local spreadsheet field converter built with MyGo's native UI.
+package main
+
+import (
+	"log"
+	"math"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/Anymore0010/fieldgo/internal/app"
+)
+
+func main() {
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	mygo.App.SetName("FieldGo")
+	mygo.App.SetMenu(nil)
+
+	fieldgo := app.New()
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+		fieldgo.Focus()
+	})
+	mygo.App.WhenReady(func() {
+		d := mygo.Screen.PrimaryDisplay()
+		scale := float32(d.ScaleFactor)
+		if scale <= 0 {
+			scale = 1
+		}
+		workW := float32(d.WorkArea.Width) / scale
+		workH := float32(d.WorkArea.Height) / scale
+		width := int(math.Min(1460, math.Max(640, float64(workW-16))))
+		height := int(math.Min(900, math.Max(400, float64(workH-16))))
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:             "FieldGo",
+			Width:             width,
+			Height:            height,
+			MinWidth:          640,
+			MinHeight:         400,
+			StateKey:          "main-v2",
+			TitleBarStyle:     mygo.TitleBarHidden,
+			HideWindowButtons: true,
+			BackgroundColor:   "#F1F3EF",
+			Content:           ui.View(fieldgo.View),
+		})
+		fieldgo.SetWindow(win)
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

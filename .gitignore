@@ -1,0 +1,12 @@
+/data-temp/
+/build/
+/.mygo/
+mygo_windows_*.syso
+/dist/
+/fieldgo-dev.exe
+/fieldgo.exe
+*.tmp
+/screenshot*.png
+/full*.png
+/final*.png
+/test*.png
