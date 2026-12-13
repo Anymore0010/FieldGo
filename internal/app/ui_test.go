@@ -265,3 +265,59 @@ func TestRestoreSessionReopensSources(t *testing.T) {
 		t.Fatalf("saved session = %+v", next)
 	}
 }
+
+func TestDesktopLayouts(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	for _, size := range [][2]float32{{1920, 1040}, {1366, 744}, {1280, 696}} {
+		tt := ui.NewTester(a.View, size[0], size[1])
+		tt.Frame()
+		for _, name := range []string{"打开源表", "导出新表", "设置", "帮助", "关闭"} {
+			r, ok := tt.Find(name)
+			if !ok || r.X < -1 || r.X+r.W > size[0]+1 {
+				t.Fatalf("%v: %s out of bounds: %v %v", size, name, r, ok)
+			}
+		}
+		if err := tt.Click("新表"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(600 * 1e6)
+		for _, name := range []string{"新表字段", "新表预览"} {
+			r, ok := tt.Find(name)
+			if !ok || r.X < -1 || r.X+r.W > size[0]+1 || r.Y < -1 || r.Y+r.H > size[1]+1 {
+				t.Fatalf("%v: %s out of bounds: %v %v", size, name, r, ok)
+			}
+		}
+	}
+}
+
+func TestRestoreMixedSchemaSkipsConfirm(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	aCSV := filepath.Join(dir, "a.csv")
+	bCSV := filepath.Join(dir, "b.csv")
+	if err := os.WriteFile(aCSV, []byte("id\n1\n2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bCSV, []byte("score\n90\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSession(sessionState{Sources: []string{aCSV, bCSV}, Tab: 0, Merge: "rows"}); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 800)
+	for i := 0; i < 80; i++ {
+		tt.Frame()
+		tt.Advance(20 * time.Millisecond)
+		if len(a.currentTable().Fields) > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	got := a.currentTable()
+	if len(got.Fields) != 2 || len(got.Rows) != 2 || got.Fields[1].Name != "b.score" {
+		t.Fatalf("restored mixed table = %+v", got)
+	}
+}
