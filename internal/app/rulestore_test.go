@@ -83,3 +83,44 @@ func TestLegacyRulesMigrateIntoLibrary(t *testing.T) {
 		t.Fatalf("legacy file not marked migrated: %v", err)
 	}
 }
+
+func TestSwitchingRulesFlushesPreviousEdits(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	aID, bID := newUserRuleID(), newUserRuleID()
+	aRule := converter.Rule{ID: "a1", Target: "A", Transform: converter.TransformConstant, Params: converter.Params{Constant: "a"}}
+	bRule := converter.Rule{ID: "b1", Target: "B", Transform: converter.TransformConstant, Params: converter.Params{Constant: "b"}}
+	if err := saveUserRule(aID, "规则A", []converter.Rule{aRule}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveUserRule(bID, "规则B", []converter.Rule{bRule}); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	a.ready = true
+	if !a.selectStoredRule(aID) {
+		t.Fatal("select A")
+	}
+	a.setRules(a.savedRules)
+	a.rules.Peek()[0].target.Set("A-edited")
+	a.rulesDirty = true
+	if !a.selectStoredRule(bID) {
+		t.Fatal("select B")
+	}
+	setA, err := loadUserRule(aID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setA.Rules[0].Target != "A-edited" {
+		t.Fatalf("previous rule was not flushed: %+v", setA.Rules)
+	}
+	setB, err := loadUserRule(bID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setB.Rules[0].Target != "B" {
+		t.Fatalf("new rule was overwritten: %+v", setB.Rules)
+	}
+	if a.ruleID != bID || a.ruleName != "规则B" {
+		t.Fatalf("active = %q %q", a.ruleID, a.ruleName)
+	}
+}

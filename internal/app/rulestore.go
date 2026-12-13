@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Anymore0010/fieldgo/internal/converter"
@@ -107,8 +108,10 @@ func saveUserRule(id, name string, rules []converter.Rule) error {
 	return converter.SaveRuleSet(path, name, rules)
 }
 
+var ruleIDSeq atomic.Uint64
+
 func newUserRuleID() string {
-	return fmt.Sprintf("rule-%d", time.Now().UnixNano())
+	return fmt.Sprintf("rule-%d-%d", time.Now().UnixNano(), ruleIDSeq.Add(1))
 }
 
 func uniqueRuleName(name, exceptID string) string {
@@ -161,6 +164,7 @@ func (a *App) migrateLegacyRules() (string, bool) {
 }
 
 func (a *App) selectStoredRule(id string) bool {
+	a.settlePendingRules()
 	if id == builtinRuleID {
 		set, err := builtinRuleSet()
 		if err != nil {
@@ -190,6 +194,7 @@ func (a *App) selectDefaultRule() {
 }
 
 func (a *App) clearActiveRule() {
+	a.settlePendingRules()
 	a.ruleID = ""
 	a.ruleName = ""
 	a.ruleBuiltin = false

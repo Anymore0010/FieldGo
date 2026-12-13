@@ -525,6 +525,20 @@ func (a *App) schedulePersist() {
 	})
 }
 
+// settlePendingRules flushes a debounced save before the active rule changes, so
+// the previous rule's edits cannot be written into the newly selected rule.
+func (a *App) settlePendingRules() {
+	a.persistMu.Lock()
+	if a.persistTimer != nil {
+		a.persistTimer.Stop()
+		a.persistTimer = nil
+	}
+	a.persistMu.Unlock()
+	if a.ready && a.rulesDirty {
+		a.persistNow()
+	}
+}
+
 func (a *App) persistNow() {
 	if !a.ready || !a.rulesDirty {
 		return
@@ -652,6 +666,7 @@ func (a *App) ImportRules() {
 				a.toastError("导入规则失败：" + err.Error())
 				return
 			}
+			a.settlePendingRules()
 			a.savedRules = set.Rules
 			a.ruleID = id
 			a.ruleName = name
@@ -747,6 +762,7 @@ func (a *App) confirmRuleName() {
 		a.toastError("没有可保存的规则")
 		return
 	}
+	a.settlePendingRules()
 	switch a.ruleNameMode {
 	case "rename":
 		if a.ruleID == "" || a.ruleBuiltin {
