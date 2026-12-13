@@ -125,8 +125,13 @@ func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
 	if tt.HasText("数据行") {
 		t.Fatal("narrow preview should hide stat tiles")
 	}
-	if _, ok := tt.Find("新表预览"); !ok {
-		t.Fatal("preview header missing")
+	r, ok := tt.Find("新表预览")
+	if !ok || r.X < -1 || r.X+r.W > 701 {
+		t.Fatalf("preview header out of bounds after tab scroll: %v %v", r, ok)
+	}
+	nf, ok := tt.Find("新表字段")
+	if !ok || nf.X < -1 || nf.X+nf.W > 701 {
+		t.Fatalf("new fields header out of bounds after tab scroll: %v %v", nf, ok)
 	}
 }
 

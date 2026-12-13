@@ -377,7 +377,11 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX fl
 }
 
 func (a *App) scrollToTab() {
-	_, _, _, _, _, x := a.pageMetrics()
+	viewport, _, _, _, pageW, _ := a.pageMetrics()
+	x := pageW - viewport
+	if x < 0 {
+		x = 0
+	}
 	if a.tab.Peek() == 0 {
 		x = 0
 	}
@@ -457,7 +461,7 @@ func (a *App) newFieldsTable(width float32) {
 	}
 	ui.Table(items, func(m *RuleModel) string { return m.id }, cols, func(m *RuleModel, col int) {
 		if col == 0 {
-			ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
+			ui.Text(strconv.Itoa(m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		label := strings.TrimSpace(m.target.Get())
