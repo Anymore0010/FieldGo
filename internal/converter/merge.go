@@ -25,13 +25,13 @@ func MergeTables(tables []*Table) *Table {
 	if len(live) == 1 {
 		return live[0]
 	}
-	if sameFieldSet(live) {
+	if SameFieldSet(live) {
 		return appendTables(live)
 	}
 	return joinTables(live)
 }
 
-func sameFieldSet(tables []*Table) bool {
+func SameFieldSet(tables []*Table) bool {
 	base := tables[0]
 	for _, t := range tables[1:] {
 		if len(t.Fields) != len(base.Fields) {
@@ -53,7 +53,7 @@ func sameFieldSet(tables []*Table) bool {
 func appendTables(tables []*Table) *Table {
 	base := tables[0]
 	out := &Table{
-		Name:   mergedName(tables),
+		Name:   mergedName(tables, "追加行合并"),
 		Format: base.Format,
 		Fields: append([]Field(nil), base.Fields...),
 	}
@@ -76,7 +76,7 @@ func appendTables(tables []*Table) *Table {
 }
 
 func joinTables(tables []*Table) *Table {
-	out := &Table{Name: mergedName(tables), Format: tables[0].Format}
+	out := &Table{Name: mergedName(tables, "横向合并 · 按行号"), Format: tables[0].Format}
 	used := map[string]bool{}
 	widest := 0
 	perTable := make([][]int, len(tables))
@@ -112,11 +112,11 @@ func joinTables(tables []*Table) *Table {
 	return out
 }
 
-func mergedName(tables []*Table) string {
+func mergedName(tables []*Table, mode string) string {
 	if len(tables) == 1 {
 		return tables[0].Name
 	}
-	return fmt.Sprintf("合并表 · %d 个源表", len(tables))
+	return fmt.Sprintf("%s · %d 个源表", mode, len(tables))
 }
 
 func tableLabel(t *Table, index int) string {

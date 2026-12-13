@@ -269,7 +269,31 @@ func (a *App) loadPaths(paths []string) {
 		}
 		tables = append(tables, t)
 	}
+	sameSchema := len(tables) <= 1 || converter.SameFieldSet(tables)
+	if !sameSchema {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:        a.win,
+			Type:          mygo.MessageWarning,
+			Title:         "源表列结构不同",
+			Message:       "这些源表的列结构不一致。",
+			Detail:        "按行号横向合并会把每张表的第 1 行、第 2 行……拼成同一行，不做主键匹配；第二张起的列名会带文件名前缀。",
+			Buttons:       []string{"取消", "按行号合并"},
+			DefaultButton: 0,
+			CancelButton:  0,
+		})
+		if err != nil || res.Button != 1 {
+			a.c.Post(func() {
+				a.busy.Set(false)
+				a.toast("已取消导入")
+			})
+			return
+		}
+	}
 	t := converter.MergeTables(tables)
+	mode := "追加行"
+	if !sameSchema {
+		mode = "按行号横向合并"
+	}
 	rules := converter.DefaultRules(t.Fields)
 	appliedSaved := false
 	if a.rulesCompatibleFor(t.Fields) {
@@ -281,7 +305,7 @@ func (a *App) loadPaths(paths []string) {
 		a.busy.Set(false)
 		prefix := fmt.Sprintf("已导入 %d 行 · %d 个字段", len(t.Rows), len(t.Fields))
 		if len(paths) > 1 {
-			prefix = fmt.Sprintf("已合并 %d 张源表 · %d 行 · %d 个字段", len(paths), len(t.Rows), len(t.Fields))
+			prefix = fmt.Sprintf("已合并 %d 张源表（%s）· %d 行 · %d 个字段", len(paths), mode, len(t.Rows), len(t.Fields))
 		}
 		if appliedSaved {
 			prefix += " · 已应用上次规则"

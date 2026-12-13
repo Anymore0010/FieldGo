@@ -404,6 +404,19 @@ func (a *App) sourcePanel() {
 				if t == nil {
 					return ""
 				}
+				return t.Name
+			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.MaxWidth(200), s.SingleLine(true)).Tooltip(func() string {
+				t := a.table.Get()
+				if t == nil {
+					return ""
+				}
+				return t.Name
+			})
+			ui.Text(func() string {
+				t := a.table.Get()
+				if t == nil {
+					return ""
+				}
 				if len(t.Rows) > previewLimit {
 					return fmt.Sprintf("%d 列 · 预览前 %d 行", len(t.Fields), previewLimit)
 				}
