@@ -89,3 +89,27 @@ func TestSettingsFitsNarrow(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 800)
+	tt.Frame()
+	if err := tt.Click("新表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600_000_000)
+	if !tt.HasText("数据行") {
+		t.Fatal("wide preview should show stat tiles")
+	}
+	tt.Resize(700, 700)
+	tt.Frame()
+	tt.Advance(600_000_000)
+	if tt.HasText("数据行") {
+		t.Fatal("narrow preview should hide stat tiles")
+	}
+	r, ok := tt.Find("实时预览")
+	if !ok || r.X+r.W > 701 {
+		t.Fatalf("preview header out of bounds: %v %v", r, ok)
+	}
+}

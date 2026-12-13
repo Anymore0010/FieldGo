@@ -76,7 +76,7 @@ var (
 	)
 	panelHeadStyle = s.Of(s.Padding(11, 14), s.Gap(8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
 	statTileStyle  = s.Of(
-		s.Padding(4, 8), s.Radius(8), s.MinWidth(52), s.Background(s.Palette.SurfaceHover),
+		s.Padding(4, 8), s.Radius(8), s.MinWidth(48), s.Background(s.Palette.SurfaceHover),
 	)
 	mutedStyle = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 	hintStyle  = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
@@ -793,6 +793,7 @@ func (a *App) sourceChanged(m *RuleModel) {
 }
 
 func (a *App) previewPanel() {
+	_, _, sideW, _, _, _ := a.pageMetrics()
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
@@ -808,8 +809,7 @@ func (a *App) previewPanel() {
 					return fmt.Sprintf("全部 %d 行", p.TotalRows)
 				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
-			size := a.c.Size()
-			ui.Show(func() bool { return size.Get().Width >= 560 }, func() {
+			ui.Show(func() bool { return sideW >= 480 }, func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					a.stat(func() string {
 						t := a.table.Get()
@@ -842,7 +842,11 @@ func (a *App) previewPanel() {
 				})
 			})
 			ui.Spacer()
-			ui.Checkbox(a.showOrig, "对比原值").Style(s.FontSize(11.5), s.NoWrap(true))
+			ui.Show(func() bool { return sideW >= 300 }, func() {
+				ui.Checkbox(a.showOrig, "对比原值").Style(s.FontSize(11.5), s.NoWrap(true))
+			}, func() {
+				ui.Checkbox(a.showOrig, "").Label("对比原值").Tooltip("对比原值").Style(s.NoWrap(true))
+			})
 		})
 		ui.DynamicOn(a.layout.Get, func(_ int) {
 			a.previewTable()
