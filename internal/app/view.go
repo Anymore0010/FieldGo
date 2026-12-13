@@ -341,20 +341,25 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, pageW, scrollX fl
 	if max := viewport - 30 - 220; rulesW > max {
 		rulesW = max
 	}
-	if rulesW < 380 {
-		rulesW = 380
+	if rulesW < 360 {
+		rulesW = 360
 	}
 	sideW = viewport - rulesW - 30
 	if sideW < 200 {
 		sideW = 200
-		rulesW = viewport - sideW - 30
 	}
 	fieldsW = rulesW * 0.30
-	if fieldsW < 150 {
-		fieldsW = 150
+	if fieldsW < 130 {
+		fieldsW = 130
 	}
 	if fieldsW > 230 {
 		fieldsW = 230
+	}
+	if fieldsW > rulesW-70 {
+		fieldsW = rulesW - 70
+	}
+	if fieldsW < 110 {
+		fieldsW = 110
 	}
 	pageW = sideW*2 + rulesW + 40
 	scrollX = sideW + 10

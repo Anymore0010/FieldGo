@@ -84,7 +84,7 @@ func LoadRuleSet(path string) (*RuleSet, error) {
 
 // RuleSetPath suggests a file name beside a table.
 func RuleSetPath(t *Table) string {
-	base := "字段转换规则"
+	base := "输出表规则"
 	if t != nil && t.Name != "" {
 		base = strings.TrimSuffix(t.Name, filepath.Ext(t.Name)) + "_规则"
 	}

@@ -16,3 +16,4 @@ mygo_windows_*.syso
 /preview*.png
 /menu.png
 /dark-preview.png
+*.exe~
