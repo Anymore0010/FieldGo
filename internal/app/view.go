@@ -375,7 +375,7 @@ func (a *App) toolbar() {
 // separate Box so only the selected tab is accented.
 func (a *App) tabButton(label string, idx int) {
 	ui.Button(label).Style(
-		s.Grow(1), s.Height(35), s.Padding(0), s.Radius(0),
+		s.Grow(1), s.Height(26), s.Padding(0), s.Radius(0),
 		s.Background(s.Transparent), s.BorderWidth(0),
 		s.Align(s.Center), s.Justify(s.Center), s.FontSize(13),
 		s.TextColor(s.Palette.TextMuted),
@@ -399,7 +399,7 @@ func (a *App) collapsedPage() {
 	ui.Box().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
 		s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
-	).Ref(&a.pageEl).Children(func() {
+	).Ref(&a.pageEl).ScrollbarAxes(false, true).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
 			ui.Show(func() bool { return a.tab.Get() == 0 }, a.sourcePanel, a.previewPanel)
 		})
@@ -410,7 +410,7 @@ func (a *App) carouselPage() {
 	ui.Box().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
 		s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
-	).Ref(&a.pageEl).TrackScroll(a.pageScroll).Children(func() {
+	).Ref(&a.pageEl).TrackScroll(a.pageScroll).ScrollbarAxes(false, true).Children(func() {
 		ui.Box().Style(
 			s.Width(func() s.Length { return s.Px(a.pageWidth()) }),
 			s.Height(func() s.Length { return s.Px(a.pageHeight()) }),

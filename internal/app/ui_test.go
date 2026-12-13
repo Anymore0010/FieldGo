@@ -486,6 +486,25 @@ func TestTabScrollbarDragsPage(t *testing.T) {
 	}
 }
 
+func TestCollapseAtNarrowSourceHeader(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 700, 900)
+	tt.Frame()
+	r, ok := tt.Find("收起转换规则")
+	if !ok || r.X < -1 || r.X+r.W > 701 {
+		t.Fatalf("collapse control out of bounds: %v %v", r, ok)
+	}
+	if err := tt.Click("收起转换规则"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("新表字段") {
+		t.Fatal("collapse should hide the middle columns at 700 DIP")
+	}
+}
+
 func TestOutputTypeIsGoneAndCompareStyleShown(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
