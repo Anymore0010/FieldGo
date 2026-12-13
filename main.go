@@ -28,12 +28,10 @@ func main() {
 	})
 	mygo.App.WhenReady(func() {
 		d := mygo.Screen.PrimaryDisplay()
-		scale := float32(d.ScaleFactor)
-		if scale <= 0 {
-			scale = 1
-		}
-		workW := float32(d.WorkArea.Width) / scale
-		workH := float32(d.WorkArea.Height) / scale
+		// MyGo's window Width/Height are physical pixels. Use the physical
+		// work area directly so high-DPI displays still get a large window.
+		workW := float32(d.WorkArea.Width)
+		workH := float32(d.WorkArea.Height)
 		width, height := windowSize(workW, workH)
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:             "FieldGo",
@@ -41,7 +39,7 @@ func main() {
 			Height:            height,
 			MinWidth:          640,
 			MinHeight:         400,
-			StateKey:          "main-v4",
+			StateKey:          "main-v5",
 			TitleBarStyle:     mygo.TitleBarHidden,
 			HideWindowButtons: true,
 			BackgroundColor:   "#F1F3EF",

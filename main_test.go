@@ -10,6 +10,7 @@ func TestWindowSizeUsesWorkAreaRatio(t *testing.T) {
 		{1920, 1040, 1728, 936},
 		{1366, 728, 1229, 655},
 		{3840, 2080, 3456, 1872},
+		{1568, 980, 1411, 882},
 		{600, 380, 600, 380},
 	}
 	for _, c := range cases {
