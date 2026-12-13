@@ -34,13 +34,14 @@ type App struct {
 	preview *ui.Signal[*converter.Preview]
 	layout  *ui.Signal[int]
 
-	query        *ui.Signal[string]
-	newQuery     *ui.Signal[string]
-	activeSource *ui.Signal[string]
-	activeRule   *ui.Signal[string]
-	collapsed    *ui.Signal[bool]
-	busy         *ui.Signal[bool]
-	dropOver     *ui.Signal[bool]
+	query         *ui.Signal[string]
+	newQuery      *ui.Signal[string]
+	activeSource  *ui.Signal[string]
+	activeRule    *ui.Signal[string]
+	collapsed     *ui.Signal[bool]
+	collapseAlpha *ui.Animated
+	busy          *ui.Signal[bool]
+	dropOver      *ui.Signal[bool]
 
 	aboutOpen     *ui.Signal[bool]
 	shortcutsOpen *ui.Signal[bool]

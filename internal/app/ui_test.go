@@ -11,6 +11,16 @@ import (
 	"github.com/Anymore0010/fieldgo/internal/converter"
 )
 
+func clickTab(t *testing.T, tt *ui.Tester, a *App, idx int) {
+	t.Helper()
+	x := a.vw.Peek() * 0.25
+	if idx == 1 {
+		x = a.vw.Peek() * 0.75
+	}
+	tt.ClickAt(ui.Point{X: x, Y: 55})
+	tt.Frame()
+}
+
 func loadTestSample(a *App) {
 	t, err := converter.NewCustomerSample()
 	if err == nil {
@@ -124,9 +134,7 @@ func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1800, 800)
 	tt.Frame()
-	if err := tt.Click("新表"); err != nil {
-		t.Fatal(err)
-	}
+	clickTab(t, tt, a, 1)
 	tt.Advance(600_000_000)
 	if !tt.HasText("数据行") {
 		t.Fatal("wide preview should show stat tiles")
@@ -210,9 +218,7 @@ func TestResizeKeepsPageScroll(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
-	if err := tt.Click("新表"); err != nil {
-		t.Fatal(err)
-	}
+	clickTab(t, tt, a, 1)
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
 	before := a.pageScroll.X()
@@ -331,9 +337,7 @@ func TestDesktopLayouts(t *testing.T) {
 				t.Fatalf("%v: %s out of bounds: %v %v", size, name, r, ok)
 			}
 		}
-		if err := tt.Click("新表"); err != nil {
-			t.Fatal(err)
-		}
+		clickTab(t, tt, a, 1)
 		tt.Advance(600 * 1e6)
 		for _, name := range []string{"新表字段", "新表预览"} {
 			r, ok := tt.Find(name)
@@ -388,8 +392,12 @@ func TestTabsFillWidth(t *testing.T) {
 	if !ok {
 		t.Fatal("新表 tab not found")
 	}
-	if left.W < 690 || right.W < 690 {
-		t.Fatalf("tabs are not full width: left=%v right=%v", left, right)
+	if left.X+left.W/2 < 330 || left.X+left.W/2 > 370 || right.X+right.W/2 < 1030 || right.X+right.W/2 > 1070 {
+		t.Fatalf("tab labels not centered in their halves: left=%v right=%v", left, right)
+	}
+	block, ok := tt.Find("页签滚动条")
+	if !ok || block.W < 680 {
+		t.Fatalf("tab block is not one tab wide: %v %v", block, ok)
 	}
 }
 
@@ -399,9 +407,7 @@ func TestTabScrollbarTracksTabs(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
-	if err := tt.Click("新表"); err != nil {
-		t.Fatal(err)
-	}
+	clickTab(t, tt, a, 1)
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	half := a.vw.Peek() / 2
@@ -411,9 +417,7 @@ func TestTabScrollbarTracksTabs(t *testing.T) {
 	if a.pageScroll.X() <= 0 {
 		t.Fatal("page did not scroll for the new tab")
 	}
-	if err := tt.Click("源表"); err != nil {
-		t.Fatal(err)
-	}
+	clickTab(t, tt, a, 0)
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	if a.tabThumb.Peek().X != 0 {
@@ -427,9 +431,7 @@ func TestRuleCardFitsNarrowWindow(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 700, 900)
 	tt.Frame()
-	if err := tt.Click("新表"); err != nil {
-		t.Fatal(err)
-	}
+	clickTab(t, tt, a, 1)
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
 	for _, label := range []string{"生成方式", "来源列", "输出列名"} {
@@ -457,15 +459,19 @@ func TestCollapseHidesMiddleColumns(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	if tt.HasText("新表字段") || tt.HasText("源表字段") {
-		t.Fatal("middle columns should be hidden")
+	if !a.collapsed.Peek() || a.collapseAlpha.Get() < 0.5 {
+		t.Fatal("middle columns should be collapsing")
 	}
 	if err := tt.Click("收起转换规则"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if !tt.HasText("新表字段") {
+	if a.collapsed.Peek() {
 		t.Fatal("middle columns should come back")
+	}
+	if a.collapseAlpha.Get() > 0.1 {
+		t.Fatal("collapse overlay should fade out")
 	}
 }
 
@@ -475,7 +481,7 @@ func TestTabScrollbarDragsPage(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
-	tt.Drag(ui.Point{X: 350, Y: 72}, ui.Point{X: 1050, Y: 72})
+	tt.Drag(ui.Point{X: 350, Y: 66}, ui.Point{X: 1050, Y: 66})
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	if a.pageScroll.X() <= 0 {
@@ -499,8 +505,9 @@ func TestCollapseAtNarrowSourceHeader(t *testing.T) {
 	if err := tt.Click("收起转换规则"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
-	if tt.HasText("新表字段") {
+	if !a.collapsed.Peek() {
 		t.Fatal("collapse should hide the middle columns at 700 DIP")
 	}
 }

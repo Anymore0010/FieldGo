@@ -131,6 +131,12 @@ func transformName(v string) string { return converter.TransformLabel(converter.
 func (a *App) View() {
 	a.c = ui.Current()
 	a.c.SetZoom(float32(a.zoomPercent.Peek() / 100))
+	a.collapseAlpha = ui.AnimateTo(func() float32 {
+		if a.collapsed.Get() {
+			return 1
+		}
+		return 0
+	}, ui.Smooth)
 	a.applyAppearance(a.appearance.Peek())
 	ui.Watch(a.zoomPercent.Get, func(z, prev float64) {
 		a.c.SetZoom(float32(z / 100))
@@ -349,59 +355,81 @@ func (a *App) titleActions() {
 }
 
 func (a *App) toolbar() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(38), s.Gap(0)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(35), s.Gap(0)).Children(func() {
-			a.tabButton("源表", 0)
-			a.tabButton("新表", 1)
-		})
+	ui.Box().Style(
+		s.Width(s.Fill), s.Height(38), s.Background(s.Palette.Surface),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+	).OnPointer(func(e ui.PointerEvent) {
+		if e.Kind != ui.PointerPress || e.Button != 0 {
+			return
+		}
+		half := a.vw.Peek() / 2
+		idx := 0
+		if e.X >= half {
+			idx = 1
+		}
+		if idx != a.tab.Peek() {
+			a.tab.Set(idx)
+		}
+	}).Children(func() {
 		ui.DynamicOn(func() int { return int(a.vw.Get()) }, func(_ int) {
 			half := a.vw.Get() / 2
-			ui.Box().Style(s.Width(s.Fill), s.Height(3), s.Background(s.Palette.Border)).Children(func() {
-				ui.Box().Style(s.Width(half), s.Height(3), s.Background(s.Palette.Accent)).Draggable(
-					a.tabThumb,
-					ui.DraggableOptions{
-						Axis:     s.Horizontal,
-						Bounds:   &ui.Rect{X: 0, W: half},
-						Rigid:    true,
-						Dragging: a.draggingThumb,
-					},
-				)
+			ui.Box().Label("页签滚动条").Style(
+				s.Position(s.Absolute), s.Left(4), s.Top(4),
+				s.Width(half-8), s.Height(30), s.Radius(9),
+				s.Background(s.Palette.Selection),
+			).Draggable(a.tabThumb, ui.DraggableOptions{
+				Axis:      s.Horizontal,
+				Bounds:    &ui.Rect{X: 0, W: half},
+				Rigid:     true,
+				Dragging:  a.draggingThumb,
+				Animation: ui.Smooth,
+				OnSettle: func(at ui.Point) {
+					idx := 0
+					if at.X >= half/2 {
+						idx = 1
+					}
+					a.tab.Set(idx)
+					a.c.Post(a.scrollToTab)
+				},
 			})
+		})
+		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.ZIndex(1)).IgnoreInput(true).Children(func() {
+			a.tabLabel("源表", 0)
+			a.tabLabel("新表", 1)
 		})
 	})
 }
 
-// tabButton is a full-width half of the two-tab bar. The underline is a
-// separate Box so only the selected tab is accented.
-func (a *App) tabButton(label string, idx int) {
-	ui.Button(label).Style(
-		s.Grow(1), s.Height(26), s.Padding(0), s.Radius(0),
-		s.Background(s.Transparent), s.BorderWidth(0),
-		s.Align(s.Center), s.Justify(s.Center), s.FontSize(13),
-		s.TextColor(s.Palette.TextMuted),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
-	).Style(s.Dynamic(func() s.Attr {
-		if a.tab.Get() == idx {
-			return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
-		}
-		return s.Of()
-	})).OnClick(func() { a.tab.Set(idx) })
+func (a *App) tabLabel(label string, idx int) {
+	ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Text(label).Style(s.FontSize(13), s.NoWrap(true)).Style(s.Dynamic(func() s.Attr {
+			half := a.vw.Get() / 2
+			center := a.tabThumb.Get().X + (half-8)/2 + 4
+			active := (idx == 0 && center < half) || (idx == 1 && center >= half)
+			if active {
+				return s.Of(s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+			}
+			return s.Of(s.TextColor(s.Palette.TextMuted))
+		}))
+	})
 }
 
 // page is one continuous horizontal surface: 源表 | 源表字段/转换规则/新表字段 | 新表. The tabs
 // scroll to either side; the middle stays between them with a fixed width.
 func (a *App) page() {
 	a.pageSet = true
-	ui.Show(a.collapsed, a.collapsedPage, a.carouselPage)
-}
-
-func (a *App) collapsedPage() {
-	ui.Box().Style(
-		s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.MinHeight(0),
-		s.Overflow(s.ScrollX), s.Background(s.Palette.Background),
-	).Ref(&a.pageEl).ScrollbarAxes(false, true).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
-			ui.Show(func() bool { return a.tab.Get() == 0 }, a.sourcePanel, a.previewPanel)
+	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
+		a.carouselPage()
+		ui.Show(func() bool { return a.collapsed.Get() || a.collapseAlpha.Get() > 0.01 }, func() {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
+				s.Background(s.Palette.Background), s.ZIndex(10),
+				s.Opacity(func() float32 { return a.collapseAlpha.Get() }),
+			).IgnoreInput(func() bool { return !a.collapsed.Get() }).Children(func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10)).Children(func() {
+					ui.Show(func() bool { return a.tab.Get() == 0 }, a.sourcePanel, a.previewPanel)
+				})
+			})
 		})
 	})
 }
@@ -703,9 +731,7 @@ func (a *App) sourcePanel() {
 			}).OnClick(a.ToggleCollapsed).Children(func() {
 				ui.Icon(iconCollapse).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Show(func() bool { return a.sideWidth() >= 260 }, func() {
-				ui.Text("只读").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-			})
+
 		})
 		ui.DynamicOn(a.layout.Get, func(_ int) {
 			a.sourceTable(previewLimit)
