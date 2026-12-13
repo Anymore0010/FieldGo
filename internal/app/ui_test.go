@@ -650,3 +650,36 @@ func TestMappingModeSwitchesSyncBothWays(t *testing.T) {
 		t.Fatalf("json text->rows key = %q", j.jsonKeys["订单号"])
 	}
 }
+
+func TestTitlebarToolSwitcher(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 800)
+	tt.Frame()
+	if !tt.HasText("FieldGo") || !tt.HasText("表格转换") {
+		t.Fatalf("tool title missing in titlebar")
+	}
+	if err := tt.Click("切换工具"); err != nil {
+		t.Fatal(err)
+	}
+	menu := tt.Menu()
+	want := map[string]bool{"✓ 表格转换": false, "更多批处理工具（即将加入）": false}
+	for _, got := range menu {
+		if _, ok := want[got]; ok {
+			want[got] = true
+		}
+	}
+	for label, found := range want {
+		if !found {
+			t.Errorf("tool menu %v lacks %q", menu, label)
+		}
+	}
+	tt.CloseMenu()
+
+	tt.Resize(700, 700)
+	tt.Frame()
+	if !tt.HasText("表格转换") {
+		t.Fatalf("tool title should remain visible at 700")
+	}
+}

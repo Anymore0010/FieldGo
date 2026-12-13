@@ -73,6 +73,7 @@ type App struct {
 	vw            *ui.Signal[float32]
 	vh            *ui.Signal[float32]
 	settingsPage  *ui.Signal[int]
+	tool          *ui.Signal[string]
 }
 
 // New prepares an empty first screen. The last source table is restored by
@@ -98,6 +99,7 @@ func New() *App {
 		tabThumb:      ui.NewSignal(ui.Point{}),
 		draggingThumb: ui.NewSignal(false),
 		settingsPage:  ui.NewSignal(0),
+		tool:          ui.NewSignal("table"),
 		vw:            ui.NewSignal(float32(0)),
 		vh:            ui.NewSignal(float32(0)),
 		zoomPercent:   ui.NewSignal(st.Zoom * 100),

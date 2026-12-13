@@ -27,6 +27,7 @@ var (
 	iconMax           = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`))
 	iconClose         = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4"/></svg>`))
 	iconExternal      = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>`))
+	iconChevronDown   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`))
 	iconCollapse      = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 7 6 12l5 5"/><path d="M18 7l-5 5 5 5"/></svg>`))
 	iconCollapseRight = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7l5 5-5 5"/><path d="M6 7l5 5-5 5"/></svg>`))
 	iconSun           = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="3.7"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg>`))
@@ -66,6 +67,11 @@ var (
 	)
 	titleBtnStyle = s.Of(
 		s.Height(28), s.Padding(4, 10), s.FontSize(11.5), s.Radius(5),
+		s.Background(s.Transparent), s.BorderWidth(0),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
+	brandBtnStyle = s.Of(
+		s.Height(28), s.Padding(2, 6), s.Radius(6),
 		s.Background(s.Transparent), s.BorderWidth(0),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 	)
@@ -254,6 +260,43 @@ func (a *App) emptyState() {
 	})
 }
 
+type fieldgoTool struct {
+	ID    string
+	Title string
+	Ready bool
+}
+
+var fieldgoTools = []fieldgoTool{
+	{ID: "table", Title: "表格转换", Ready: true},
+}
+
+func (a *App) toolTitle() string {
+	id := a.tool.Get()
+	for _, t := range fieldgoTools {
+		if t.ID == id {
+			return t.Title
+		}
+	}
+	return "表格转换"
+}
+
+func (a *App) toolMenu(m *ui.Menu) {
+	for _, t := range fieldgoTools {
+		title := t.Title
+		if t.ID == a.tool.Get() {
+			title = "✓ " + title
+		}
+		if !t.Ready {
+			m.Item(title).Disabled(true)
+			continue
+		}
+		id := t.ID
+		m.Item(title).OnClick(func() { a.tool.Set(id) })
+	}
+	m.Separator()
+	m.Item("更多批处理工具（即将加入）").Disabled(true)
+}
+
 func (a *App) titlebar() {
 	size := a.c.Size()
 	ui.Row().Style(titlebarStyle).Children(func() {
@@ -261,11 +304,20 @@ func (a *App) titlebar() {
 			s.Height(s.Fill), s.Padding(0, 8, 0, 12),
 			s.Gap(8), s.Align(s.Center), s.MinWidth(0),
 		).DragWindow().Children(func() {
-			ui.Box().Style(s.Width(22), s.Height(22), s.Radius(5), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Icon(iconGrid).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
+			ui.Button("").Label("切换工具").Menu(a.toolMenu).Style(brandBtnStyle).Tooltip("切换工具").Children(func() {
+				ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Width(22), s.Height(22), s.Radius(5), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Icon(iconGrid).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
+					})
+					ui.Show(func() bool { return size.Get().Width >= 760 }, func() {
+						ui.Text("FieldGo").Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.NoWrap(true))
+					})
+					ui.Icon(iconChevronDown).Style(s.Width(10), s.Height(10), s.TextColor(s.Palette.TextMuted))
+				})
 			})
-			ui.Show(func() bool { return size.Get().Width >= 760 }, func() {
-				ui.Text("FieldGo").Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.NoWrap(true))
+			ui.Show(func() bool { return size.Get().Width >= 420 }, func() {
+				ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Border))
+				ui.Text(func() string { return a.toolTitle() }).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
 			ui.Show(func() bool { return size.Get().Width >= 560 }, func() {
 				ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Border))
