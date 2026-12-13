@@ -1,0 +1,85 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/Anymore0010/fieldgo/internal/converter"
+)
+
+func testRule() converter.Rule {
+	return converter.Rule{ID: "r1", Target: "结果", Transform: converter.TransformConstant, Params: converter.Params{Constant: "x"}}
+}
+
+func TestBuiltinFullChainRule(t *testing.T) {
+	set, err := builtinRuleSet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Name != "全链路表格转换" {
+		t.Fatalf("name = %q", set.Name)
+	}
+	if len(set.Rules) == 0 {
+		t.Fatal("builtin has no rules")
+	}
+	data, err := os.ReadFile(filepath.Join("..", "..", "examples", "全链路表格转换.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	example, err := converter.ParseRuleSet(data, "全链路表格转换")
+	if err != nil {
+		t.Fatal(err)
+	}
+	example.Name = "全链路表格转换"
+	if !reflect.DeepEqual(set.Rules, example.Rules) {
+		t.Fatal("embedded preset drifted from examples/全链路表格转换.json")
+	}
+}
+
+func TestUserRuleStoreLifecycle(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	id := newUserRuleID()
+	name := uniqueRuleName("我的规则", "")
+	if err := saveUserRule(id, name, []converter.Rule{testRule()}); err != nil {
+		t.Fatal(err)
+	}
+	list := listUserRules()
+	if len(list) != 1 || list[0].Name != name || list[0].ID != id {
+		t.Fatalf("list = %+v", list)
+	}
+	set, err := loadUserRule(id)
+	if err != nil || set.Name != name || len(set.Rules) != 1 {
+		t.Fatalf("loaded = %+v, %v", set, err)
+	}
+	renamed := uniqueRuleName("重命名后", id)
+	if err := saveUserRule(id, renamed, set.Rules); err != nil {
+		t.Fatal(err)
+	}
+	set, err = loadUserRule(id)
+	if err != nil || set.Name != renamed {
+		t.Fatalf("renamed = %+v, %v", set, err)
+	}
+	if got := uniqueRuleName(renamed, ""); got == renamed {
+		t.Fatalf("duplicate name should be made unique, got %q", got)
+	}
+}
+
+func TestLegacyRulesMigrateIntoLibrary(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	legacy := filepath.Join(dir, "rules.json")
+	if err := converter.SaveRuleSet(legacy, "旧规则", []converter.Rule{testRule()}); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	a.migrateLegacyRules()
+	list := listUserRules()
+	if len(list) != 1 || list[0].Name != "旧规则" {
+		t.Fatalf("migrated list = %+v", list)
+	}
+	if _, err := os.Stat(legacy + ".migrated"); err != nil {
+		t.Fatalf("legacy file not marked migrated: %v", err)
+	}
+}

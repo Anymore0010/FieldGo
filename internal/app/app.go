@@ -47,6 +47,8 @@ type App struct {
 	shortcutsOpen *ui.Signal[bool]
 	settingsOpen  *ui.Signal[bool]
 	zoomPercent   *ui.Signal[float64]
+	zoomHover     *ui.Signal[bool]
+	zoomPress     *ui.Signal[bool]
 	appearance    *ui.Signal[int]
 	tab           *ui.Signal[int]
 
@@ -54,9 +56,10 @@ type App struct {
 	sourcePaths   []string
 	sessionSample string
 	sessionMerge  string
-	rulesPath     string
 	savedRules    []converter.Rule
-	savedName     string
+	ruleID        string
+	ruleName      string
+	ruleBuiltin   bool
 	ready         bool
 	rulesDirty    bool
 	persistTimer  *time.Timer
@@ -74,6 +77,10 @@ type App struct {
 	vh            *ui.Signal[float32]
 	settingsPage  *ui.Signal[int]
 	tool          *ui.Signal[string]
+
+	ruleNameOpen  *ui.Signal[bool]
+	ruleNameValue *ui.Signal[string]
+	ruleNameMode  string
 }
 
 // New prepares an empty first screen. The last source table is restored by
@@ -100,9 +107,13 @@ func New() *App {
 		draggingThumb: ui.NewSignal(false),
 		settingsPage:  ui.NewSignal(0),
 		tool:          ui.NewSignal("table"),
+		ruleNameOpen:  ui.NewSignal(false),
+		ruleNameValue: ui.NewSignal(""),
 		vw:            ui.NewSignal(float32(0)),
 		vh:            ui.NewSignal(float32(0)),
 		zoomPercent:   ui.NewSignal(st.Zoom * 100),
+		zoomHover:     ui.NewSignal(false),
+		zoomPress:     ui.NewSignal(false),
 		appearance:    ui.NewSignal(appearanceIndex(st.Appearance)),
 		tab:           ui.NewSignal(0),
 	}
@@ -366,6 +377,9 @@ func (a *App) loadPaths(paths []string, tab int, restoreMerge string) {
 		a.sourcePaths = append([]string(nil), paths...)
 		a.sessionSample = ""
 		a.sessionMerge = merge
+		if !appliedSaved {
+			a.clearActiveRule()
+		}
 		a.applyTable(t, rules)
 		a.tab.Set(tab)
 		a.busy.Set(false)
@@ -377,7 +391,7 @@ func (a *App) loadPaths(paths []string, tab int, restoreMerge string) {
 			prefix = fmt.Sprintf("已合并 %d 张源表（%s）· %d 行 · %d 个字段", len(paths), mode, len(t.Rows), len(t.Fields))
 		}
 		if appliedSaved {
-			prefix += " · 已应用上次规则"
+			prefix += fmt.Sprintf(" · 已应用规则「%s」", a.ruleName)
 		}
 		a.toast(prefix)
 	})
@@ -462,29 +476,6 @@ func defaultExportPath(t *converter.Table) string {
 	return name
 }
 
-// rulesStorePath is the app-data file that keeps the current rules between
-// launches.
-func (a *App) rulesStorePath() (string, error) {
-	dir, err := dataDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "rules.json"), nil
-}
-
-func (a *App) loadPersistedRules() {
-	path, err := a.rulesStorePath()
-	if err != nil {
-		return
-	}
-	set, err := converter.LoadRuleSet(path)
-	if err != nil {
-		return
-	}
-	a.savedRules = set.Rules
-	a.savedName = set.Name
-}
-
 // scheduleSettingsSave keeps a rapid slider drag from writing settings.json on
 // every step.
 func (a *App) scheduleSettingsSave() {
@@ -548,17 +539,13 @@ func (a *App) persistNow() {
 	if len(rules) == 0 {
 		return
 	}
-	path, err := a.rulesStorePath()
-	if err != nil {
+	// Built-in and temporary rules are never auto-overwritten.
+	if a.ruleID == "" || a.ruleBuiltin {
+		a.rulesDirty = false
 		return
 	}
-	name := a.savedName
-	if name == "" || name == "上次规则" {
-		name = "上次规则"
-	}
-	if err := converter.SaveRuleSet(path, name, rules); err == nil {
+	if err := saveUserRule(a.ruleID, a.ruleName, rules); err == nil {
 		a.savedRules = rules
-		a.savedName = name
 		a.rulesDirty = false
 	}
 }
@@ -572,34 +559,24 @@ func rulesCompatible(fields []converter.Field, rules []converter.Rule) bool {
 	return len(p.RuleErrors) == 0
 }
 
-// ApplySavedRules applies the rules kept in app data, even if some columns are
-// missing: the rule cards show what could not be mapped.
-func (a *App) ApplySavedRules() {
-	if len(a.savedRules) == 0 {
-		a.toastError("应用数据中还没有保存的规则")
-		return
-	}
-	a.setRules(a.savedRules)
-	a.layoutChanged()
-	a.tab.Set(1)
-	a.toast("已应用上次规则")
-}
-
-// SaveRules writes the current mappings to a JSON rule set that can be
-// loaded over another table with the same headers.
+// ExportRules writes the current rule set to a file the user picks.
 func (a *App) ExportRules() {
 	if a.busy.Get() {
 		return
 	}
 	rules := a.snapshotRules()
 	if len(rules) == 0 {
-		a.toastError("没有可保存的规则")
+		a.toastError("没有可导出的规则")
 		return
 	}
 	parent := a.win
-	defaultPath := a.rulesPath
-	if defaultPath == "" {
-		defaultPath = converter.RuleSetPath(a.currentTable())
+	name := a.ruleName
+	if name == "" {
+		name = "我的规则"
+	}
+	defaultPath := converter.RuleSetPath(a.currentTable())
+	if t := a.currentTable(); t.Path != "" {
+		defaultPath = filepath.Join(filepath.Dir(t.Path), name+".json")
 	}
 	a.busy.Set(true)
 	go func() {
@@ -612,7 +589,7 @@ func (a *App) ExportRules() {
 		if err != nil {
 			a.c.Post(func() {
 				a.busy.Set(false)
-				a.toastError("无法保存规则：" + err.Error())
+				a.toastError("无法导出规则：" + err.Error())
 			})
 			return
 		}
@@ -625,24 +602,22 @@ func (a *App) ExportRules() {
 		if filepath.Ext(path) == "" {
 			path += ".json"
 		}
-		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		err = converter.SaveRuleSet(path, name, rules)
 		a.c.Post(func() {
 			a.busy.Set(false)
 			if err != nil {
-				a.toastError("保存规则失败：" + err.Error())
+				a.toastError("导出规则失败：" + err.Error())
 				return
 			}
-			a.rulesPath = path
-			a.c.ToastAction("规则已保存", "在文件夹中显示", func() {
+			a.c.ToastAction("规则已导出", "在文件夹中显示", func() {
 				mygo.Shell.ShowItemInFolder(path)
 			})
 		})
 	}()
 }
 
-// LoadRules applies a saved rule set to the current table. Fields are matched
-// by header name; a missing field is shown as a rule error, not hidden.
+// ImportRules reads an external rule set and stores it in the user's rule
+// library, the same as a rule the user created here.
 func (a *App) ImportRules() {
 	if a.busy.Get() {
 		return
@@ -665,19 +640,146 @@ func (a *App) ImportRules() {
 			return
 		}
 		set, err := converter.LoadRuleSet(paths[0])
+		var id, name string
+		if err == nil {
+			name = uniqueRuleName(set.Name, "")
+			id = newUserRuleID()
+			err = saveUserRule(id, name, set.Rules)
+		}
 		a.c.Post(func() {
 			a.busy.Set(false)
 			if err != nil {
-				a.toastError("载入规则失败：" + err.Error())
+				a.toastError("导入规则失败：" + err.Error())
 				return
 			}
-			a.setRules(set.Rules)
-			a.layoutChanged()
-			a.tab.Set(0)
-			a.rulesPath = paths[0]
-			a.toast(fmt.Sprintf("已载入 %d 条规则", len(set.Rules)))
+			a.savedRules = set.Rules
+			a.ruleID = id
+			a.ruleName = name
+			a.ruleBuiltin = false
+			a.rulesDirty = false
+			if a.hasTable() {
+				a.setRules(set.Rules)
+				a.layoutChanged()
+				a.tab.Set(1)
+			}
+			a.saveSessionNow()
+			a.toast(fmt.Sprintf("已导入并保存规则「%s」", name))
 		})
 	}()
+}
+
+func (a *App) applyStoredRule(id string) {
+	if !a.selectStoredRule(id) {
+		a.toastError("无法载入该规则")
+		return
+	}
+	a.rulesDirty = false
+	if a.hasTable() {
+		a.setRules(a.savedRules)
+		a.layoutChanged()
+		a.tab.Set(1)
+	}
+	a.saveSessionNow()
+	a.toast(fmt.Sprintf("已应用规则「%s」", a.ruleName))
+}
+
+func (a *App) suggestedRuleName() string {
+	if a.ruleBuiltin {
+		return a.ruleName + " 副本"
+	}
+	if a.ruleName != "" {
+		return a.ruleName
+	}
+	return "我的规则"
+}
+
+// SaveCurrentRule saves an editable user rule immediately. Built-in and
+// temporary rules are first copied into the user's rule library.
+func (a *App) SaveCurrentRule() {
+	rules := a.snapshotRules()
+	if len(rules) == 0 {
+		a.toastError("没有可保存的规则")
+		return
+	}
+	if a.ruleID == "" || a.ruleBuiltin {
+		a.openRuleNameDialog("saveas", a.suggestedRuleName())
+		return
+	}
+	if err := saveUserRule(a.ruleID, a.ruleName, rules); err != nil {
+		a.toastError("保存规则失败：" + err.Error())
+		return
+	}
+	a.savedRules = rules
+	a.rulesDirty = false
+	a.toast(fmt.Sprintf("已保存规则「%s」", a.ruleName))
+}
+
+func (a *App) SaveRulesAs() {
+	if len(a.snapshotRules()) == 0 {
+		a.toastError("没有可保存的规则")
+		return
+	}
+	a.openRuleNameDialog("saveas", a.suggestedRuleName())
+}
+
+func (a *App) RenameCurrentRule() {
+	if a.ruleID == "" || a.ruleBuiltin {
+		a.SaveRulesAs()
+		return
+	}
+	a.openRuleNameDialog("rename", a.ruleName)
+}
+
+func (a *App) openRuleNameDialog(mode, initial string) {
+	a.ruleNameMode = mode
+	a.ruleNameValue.Set(initial)
+	a.ruleNameOpen.Set(true)
+}
+
+func (a *App) confirmRuleName() {
+	name := strings.TrimSpace(a.ruleNameValue.Get())
+	if name == "" {
+		a.toastError("规则名称不能为空")
+		return
+	}
+	rules := a.snapshotRules()
+	if len(rules) == 0 {
+		a.toastError("没有可保存的规则")
+		return
+	}
+	switch a.ruleNameMode {
+	case "rename":
+		if a.ruleID == "" || a.ruleBuiltin {
+			a.toastError("内置规则不能重命名，请先另存为")
+			return
+		}
+		name = uniqueRuleName(name, a.ruleID)
+		if err := saveUserRule(a.ruleID, name, rules); err != nil {
+			a.toastError("重命名失败：" + err.Error())
+			return
+		}
+		a.ruleName = name
+		a.savedRules = rules
+		a.rulesDirty = false
+		a.ruleNameOpen.Set(false)
+		a.saveSessionNow()
+		a.toast(fmt.Sprintf("已重命名为「%s」", name))
+	default:
+		name = uniqueRuleName(name, "")
+		id := newUserRuleID()
+		if err := saveUserRule(id, name, rules); err != nil {
+			a.toastError("保存规则失败：" + err.Error())
+			return
+		}
+		a.ruleID = id
+		a.ruleName = name
+		a.ruleBuiltin = false
+		a.savedRules = rules
+		a.rulesDirty = false
+		a.ruleNameOpen.Set(false)
+		a.saveSessionNow()
+		a.toast(fmt.Sprintf("已保存为规则「%s」", name))
+	}
 }
 
 func (a *App) LoadCustomerSample() {
@@ -689,6 +791,7 @@ func (a *App) LoadCustomerSample() {
 	a.sourcePaths = nil
 	a.sessionSample = "customer"
 	a.sessionMerge = ""
+	a.clearActiveRule()
 	a.applyTable(t, converter.CustomerSampleRules())
 	a.tab.Set(0)
 	a.ready = true
@@ -761,6 +864,8 @@ func (a *App) DeleteRule(id string) {
 }
 
 func (a *App) ResetRules() {
+	a.clearActiveRule()
+	a.saveSessionNow()
 	a.setRules(converter.DefaultRules(a.currentTable().Fields))
 	a.layoutChanged()
 	a.toast("已恢复默认规则")

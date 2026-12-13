@@ -55,13 +55,19 @@ func LoadRuleSet(path string) (*RuleSet, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseRuleSet(data, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+}
+
+// ParseRuleSet reads rule JSON, also accepting a bare JSON array of rules for
+// files written by hand or embedded presets.
+func ParseRuleSet(data []byte, fallbackName string) (*RuleSet, error) {
 	trimmed := strings.TrimSpace(string(data))
 	if strings.HasPrefix(trimmed, "[") {
 		var rules []Rule
 		if err := json.Unmarshal(data, &rules); err != nil {
 			return nil, fmt.Errorf("规则文件不是有效的 JSON：%w", err)
 		}
-		return &RuleSet{App: "fieldgo", Version: ruleSetVersion, Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Rules: rules}, nil
+		return &RuleSet{App: "fieldgo", Version: ruleSetVersion, Name: fallbackName, Rules: rules}, nil
 	}
 	var set RuleSet
 	if err := json.Unmarshal(data, &set); err != nil {
@@ -77,7 +83,7 @@ func LoadRuleSet(path string) (*RuleSet, error) {
 		return nil, fmt.Errorf("规则文件里没有规则")
 	}
 	if set.Name == "" {
-		set.Name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		set.Name = fallbackName
 	}
 	return &set, nil
 }

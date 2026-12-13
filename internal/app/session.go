@@ -16,6 +16,7 @@ type sessionState struct {
 	Sample  string   `json:"sample,omitempty"`
 	Tab     int      `json:"tab,omitempty"`
 	Merge   string   `json:"merge,omitempty"`
+	RuleID  string   `json:"ruleId,omitempty"`
 }
 
 func sessionPath() (string, error) {
@@ -84,6 +85,7 @@ func (a *App) saveSessionNow() {
 		Sample:  a.sessionSample,
 		Tab:     a.tab.Peek(),
 		Merge:   a.sessionMerge,
+		RuleID:  a.ruleID,
 	}
 	_ = saveSession(s)
 }
@@ -92,6 +94,18 @@ func (a *App) saveSessionNow() {
 // is no session, the app stays on the first-run open prompt.
 func (a *App) restoreSession() {
 	s := loadSession()
+	migratedID, migrated := a.migrateLegacyRules()
+	if s.RuleID != "" {
+		if !a.selectStoredRule(s.RuleID) {
+			a.selectDefaultRule()
+		}
+	} else if migrated {
+		if !a.selectStoredRule(migratedID) {
+			a.selectDefaultRule()
+		}
+	} else {
+		a.selectDefaultRule()
+	}
 	if len(s.Sources) > 0 {
 		a.sourcePaths = append([]string(nil), s.Sources...)
 		a.sessionMerge = s.Merge
@@ -108,6 +122,8 @@ func (a *App) restoreSession() {
 		rules := converter.CustomerSampleRules()
 		if len(a.savedRules) > 0 && rulesCompatible(t.Fields, a.savedRules) {
 			rules = a.savedRules
+		} else {
+			a.clearActiveRule()
 		}
 		a.sessionSample = "customer"
 		a.sessionMerge = ""

@@ -210,7 +210,6 @@ func (a *App) View() {
 		a.pageEl.ScrollTo(p.X/half*(sideW+10), 0)
 	})
 	a.c.Post(func() {
-		a.loadPersistedRules()
 		a.restoreSession()
 	})
 }
@@ -1003,21 +1002,44 @@ func typeColor(t converter.ValueType) s.Color {
 	return s.Palette.TextMuted
 }
 
+func (a *App) ruleMenu(m *ui.Menu) {
+	builtin := builtinRuleName
+	if a.ruleID == builtinRuleID {
+		builtin = "✓ " + builtin
+	}
+	m.Item(builtin).OnClick(func() { a.applyStoredRule(builtinRuleID) })
+	m.Separator()
+	users := listUserRules()
+	if len(users) == 0 {
+		m.Item("还没有自己的规则").Disabled(true)
+	}
+	for _, info := range users {
+		id := info.ID
+		label := info.Name
+		if a.ruleID == id {
+			label = "✓ " + label
+		}
+		m.Item(label).OnClick(func() { a.applyStoredRule(id) })
+	}
+	m.Separator()
+	hasRules := len(a.rules.Peek()) > 0
+	m.Item("保存当前规则").Disabled(!hasRules).OnClick(a.SaveCurrentRule)
+	m.Item("另存为新规则…").Disabled(!hasRules).OnClick(a.SaveRulesAs)
+	m.Item("重命名当前规则…").Disabled(a.ruleID == "" || a.ruleBuiltin).OnClick(a.RenameCurrentRule)
+	m.Item("导出当前规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
+	m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
+	m.Separator()
+	m.Item("恢复默认规则").OnClick(a.ResetRules)
+	m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
+}
+
 func (a *App) rulesPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.NoWrap(true))
 			a.countBadge(func() int { return len(a.rules.Get()) })
 			ui.Spacer()
-			ui.MenuButton("规则", func(m *ui.Menu) {
-				m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
-				m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
-				m.Separator()
-				m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
-				m.Item("恢复默认规则").OnClick(a.ResetRules)
-				m.Separator()
-				m.Item("上次规则").OnClick(a.ApplySavedRules)
-			}).Disabled(a.busy).Style(panelActionStyle)
+			ui.MenuButton("规则", a.ruleMenu).Disabled(a.busy).Style(panelActionStyle)
 			ui.Button("").Label("新建空列").Style(panelActionStyle).Tooltip("新建一个空值输出列").OnClick(a.AddRule).Children(func() {
 				ui.Icon(iconPlus).Style(s.Width(13), s.Height(13))
 				ui.Text("新建空列")
@@ -1702,7 +1724,7 @@ func (a *App) dialogs() {
 			ui.Text("导入一张或多张源表，从源表字段生成一张新的输出表，实时预览并导出。").Style(s.FontSize(12), s.Wrap(true))
 			ui.Text("输入：.xlsx · .xlsm · .xls · .csv · .tsv · .jsonl · .json").Style(mutedStyle, s.Wrap(true))
 			ui.Text("输出：.xlsx · .csv · .tsv · .jsonl · .json").Style(mutedStyle, s.Wrap(true))
-			ui.Text("当前规则自动保存在应用数据中，下次打开或导入同列表格时直接复用；也可以导出 / 导入规则文件。").Style(mutedStyle, s.Wrap(true))
+			ui.Text("内置「全链路表格转换」预设；用户规则保存在应用数据目录的 rules/，可保存、重命名、导出或导入。").Style(mutedStyle, s.Wrap(true))
 			ui.Text("所有数据只在本机处理，不会上传。").Style(s.FontSize(12), s.TextColor(s.Palette.Success))
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton("知道了").OnClick(func() { a.aboutOpen.Set(false) })
@@ -1715,7 +1737,7 @@ func (a *App) dialogs() {
 			ui.Text("键盘快捷键").Style(s.FontSize(15), s.FontWeight(s.Semibold))
 			for _, row := range [][2]string{
 				{"打开源表", "Ctrl O"}, {"导出新表", "Ctrl S"},
-				{"导出规则", "Ctrl Shift E"}, {"导入规则", "Ctrl Shift I"},
+				{"导出当前规则", "Ctrl Shift E"}, {"导入规则", "Ctrl Shift I"},
 				{"新建空列", "Ctrl Shift N"},
 				{"设置", "Ctrl ,"}, {"全屏 / 还原", "F11"}, {"关闭对话框", "Esc"},
 			} {
@@ -1726,6 +1748,23 @@ func (a *App) dialogs() {
 			}
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton("关闭").OnClick(func() { a.shortcutsOpen.Set(false) })
+			})
+		})
+	})
+	ui.Dialog(a.ruleNameOpen, func(panel ui.Element) {
+		panel.Label("规则名称").Style(s.Width(380), s.Padding(18))
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text(func() string {
+				if a.ruleNameMode == "rename" {
+					return "重命名用户规则"
+				}
+				return "把当前转换规则保存为用户规则"
+			}).Style(s.FontSize(14), s.FontWeight(s.Semibold))
+			ui.Text("用户规则会保存在应用数据目录的 rules/ 中，可随时重命名、导出或继续编辑。").Style(hintStyle)
+			ui.TextInput(a.ruleNameValue).Label("规则名称").Style(s.Width(s.Fill))
+			ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
+				ui.Button("取消").Style(s.Height(28)).OnClick(func() { a.ruleNameOpen.Set(false) })
+				ui.PrimaryButton("保存").Style(s.Height(28)).OnClick(a.confirmRuleName)
 			})
 		})
 	})
@@ -1772,14 +1811,14 @@ func (a *App) settingsDialog() {
 				ui.Text("设置").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.Padding(4, 8, 10, 8))
 				a.settingsNavItem(0, "外观", iconSun)
 				a.settingsNavItem(1, "界面", iconGear)
-				a.settingsNavItem(2, "规则与数据", iconOpen)
+				a.settingsNavItem(2, "数据目录", iconOpen)
 				a.settingsNavItem(3, "关于", iconHelp)
 				ui.Spacer()
 				ui.Text("FieldGo "+appVersion).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Padding(4, 8))
 			})
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Padding(18, 18, 14, 18), s.Gap(10)).Children(func() {
 				ui.Text(func() string {
-					return []string{"外观", "界面", "规则与数据", "关于"}[a.settingsPage.Get()]
+					return []string{"外观", "界面", "数据目录", "关于"}[a.settingsPage.Get()]
 				}).Style(s.FontSize(18), s.FontWeight(s.Semibold))
 				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 					ui.DynamicOn(a.settingsPage.Get, func(_ int) {
@@ -1846,19 +1885,32 @@ func (a *App) settingsAppearance() {
 
 func (a *App) settingsInterface() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
-		ui.Text("界面缩放").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-		ui.Text("缩放会立即应用到整个窗口，并保存在应用数据中。").Style(hintStyle)
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.NumberInput(a.zoomPercent, zoomMin, zoomMax, 5).Label("缩放比例").Style(s.Width(96))
-			ui.Text("%").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.Text("50 – 200，可输入任意值").Style(mutedStyle)
+		ui.Text("界面缩放（50 – 200）").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Text("拖动滑块或选择下方比例，缩放会立即应用到整个窗口。").Style(hintStyle)
+		ui.Box().Style(s.Width(s.Fill), s.Height(44), s.Position(s.Relative)).OnHover(a.zoomHover.Set).Children(func() {
+			ui.Show(func() bool { return a.zoomHover.Get() || a.zoomPress.Get() }, func() {
+				ui.Box().Label("当前缩放").IgnoreInput(true).Style(
+					s.Position(s.Absolute), s.Top(0), s.Width(44), s.Height(20), s.Padding(0),
+					s.Radius(5), s.Background(s.Palette.Text), s.Align(s.Center), s.Justify(s.Center),
+				).Style(s.Dynamic(func() s.Attr {
+					z := a.zoomPercent.Get()
+					left := (z - zoomMin) / (zoomMax - zoomMin) * 100
+					return s.Of(s.Left(s.Percent(float32(left))), s.Translate(-22, 0))
+				})).Children(func() {
+					ui.Text(func() string { return fmt.Sprintf("%.0f%%", a.zoomPercent.Get()) }).Style(
+						s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Background), s.NoWrap(true),
+					)
+				})
+			})
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() {
+				ui.Slider(a.zoomPercent, zoomMin, zoomMax).Label("缩放比例").OnPress(a.zoomPress.Set).Style(s.Width(s.Fill), s.Height(22))
+			})
 		})
-		ui.Slider(a.zoomPercent, zoomMin, zoomMax).Label("缩放比例").Style(s.Width(s.Fill))
-		ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-			for _, preset := range []float64{75, 90, 100, 110, 125, 150} {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+			for _, preset := range []float64{50, 75, 100, 125, 150, 200} {
 				p := preset
 				ui.Button(fmt.Sprintf("%.0f%%", p)).Style(
-					s.Height(26), s.Padding(2, 8), s.FontSize(11.5),
+					s.Grow(1), s.Height(28), s.Padding(0), s.FontSize(11.5), s.Justify(s.Center),
 				).Style(s.Dynamic(func() s.Attr {
 					if int(a.zoomPercent.Get()+0.5) == int(p) {
 						return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.BorderWidth(0))
@@ -1874,18 +1926,19 @@ func (a *App) settingsInterface() {
 
 func (a *App) settingsData() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
-		ui.Text("规则与数据").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-		ui.Text("当前规则自动保存在 rules.json；导入同列表格时，若列名匹配会自动套用。源表不会被复制，仍从原文件读取。").Style(hintStyle)
+		ui.Text("数据目录").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+		ui.Text("编辑用户规则后会自动保存到 rules/，每套规则一个 JSON 文件；内置「全链路表格转换」随应用提供，不会被覆盖。源表不会被复制，仍从原文件读取。").Style(hintStyle)
 		ui.Divider()
-		ui.Text("应用数据目录").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+		ui.Text("存储位置").Style(s.FontSize(12), s.FontWeight(s.Semibold))
 		dir, err := dataDir()
 		if err != nil {
 			ui.Text("应用数据目录不可用："+err.Error()).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.Wrap(true))
 		} else {
 			ui.Text(dir).Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		}
+		ui.Text(fmt.Sprintf("我的规则 %d 套 · 内置规则 1 套", len(listUserRules()))).Style(mutedStyle)
 		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-			ui.Button("打开应用数据文件夹").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
+			ui.Button("打开数据目录").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
 				if dir, err := dataDir(); err == nil {
 					_ = osMkdirAll(dir)
 					if err := mygo.Shell.OpenPath(dir); err != nil {
@@ -1893,13 +1946,25 @@ func (a *App) settingsData() {
 					}
 				}
 			})
-			ui.Button("规则与数据说明").Style(s.Height(28), s.FontSize(11.5)).Menu(func(m *ui.Menu) {
+			ui.Button("打开规则文件夹").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
+				if dir, err := ruleDir(); err == nil {
+					_ = osMkdirAll(dir)
+					if err := mygo.Shell.OpenPath(dir); err != nil {
+						a.toastError("无法打开文件夹：" + err.Error())
+					}
+				}
+			})
+			ui.Button("数据说明").Style(s.Height(28), s.FontSize(11.5)).Menu(func(m *ui.Menu) {
 				m.Item("导入规则…").OnClick(a.ImportRules)
-				m.Item("导出规则…").OnClick(a.ExportRules)
+				m.Item("导出当前规则…").OnClick(a.ExportRules)
 				m.Separator()
-				m.Item("恢复默认规则").OnClick(a.ResetRules)
+				m.Item("规则保存在 rules/，每套一个文件").Disabled(true)
 			})
 		})
+		ui.Divider()
+		ui.Text("文件结构").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+		ui.Text("settings.json  外观与界面缩放\nsession.json   上次打开的源表与当前规则\nrules/         用户保存的转换规则").Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+		ui.Text("导入的规则会保存为与自建规则相同的用户规则，可重命名、编辑、导出；内置预设不会被覆盖。").Style(mutedStyle)
 	})
 }
 

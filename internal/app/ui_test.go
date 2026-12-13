@@ -39,7 +39,7 @@ func TestRuleMenuAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	menu := tt.Menu()
-	for _, want := range []string{"导出规则…", "导入规则…", "客户订单示例", "恢复默认规则", "上次规则"} {
+	for _, want := range []string{"✓ 全链路表格转换", "保存当前规则", "另存为新规则…", "导出当前规则…", "导入规则…", "客户订单示例", "恢复默认规则"} {
 		found := false
 		for _, got := range menu {
 			if got == want {
@@ -61,7 +61,16 @@ func TestRuleMenuAndSettings(t *testing.T) {
 	}
 	a.settingsPage.Set(1)
 	tt.Frame()
-	if !tt.HasText("界面缩放") {
+	if !tt.HasText("界面缩放（50 – 200）") {
+		t.Fatalf("interface page missing: %v", tt.Texts())
+	}
+	for _, label := range []string{"50%", "75%", "100%", "125%", "150%", "200%"} {
+		if !tt.HasText(label) {
+			t.Fatalf("zoom preset %s missing", label)
+		}
+	}
+	if tt.HasText("可输入任意值") {
+		t.Fatalf("old zoom input hint should be removed")
 		t.Fatalf("interface page missing: %v", tt.Texts())
 	}
 	if err := tt.Click("125%"); err != nil {
@@ -135,7 +144,7 @@ func TestSettingsFitsNarrow(t *testing.T) {
 	}
 	a.settingsPage.Set(1)
 	tt.Frame()
-	r, ok := tt.Find("界面缩放")
+	r, ok := tt.Find("界面缩放（50 – 200）")
 	if !ok {
 		t.Fatalf("界面缩放 missing")
 	}
@@ -297,12 +306,12 @@ func TestFirstRunShowsOpenPrompt(t *testing.T) {
 
 func TestSessionRoundTrip(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
-	want := sessionState{Sources: []string{`C:\a.xlsx`, `C:\b.csv`}, Tab: 1, Merge: "rows"}
+	want := sessionState{Sources: []string{`C:\a.xlsx`, `C:\b.csv`}, Tab: 1, Merge: "rows", RuleID: builtinRuleID}
 	if err := saveSession(want); err != nil {
 		t.Fatal(err)
 	}
 	got := loadSession()
-	if len(got.Sources) != 2 || got.Sources[1] != want.Sources[1] || got.Tab != 1 || got.Merge != "rows" {
+	if len(got.Sources) != 2 || got.Sources[1] != want.Sources[1] || got.Tab != 1 || got.Merge != "rows" || got.RuleID != builtinRuleID {
 		t.Fatalf("session = %+v", got)
 	}
 }
@@ -681,5 +690,103 @@ func TestTitlebarToolSwitcher(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("表格转换") {
 		t.Fatalf("tool title should remain visible at 700")
+	}
+}
+
+func TestSettingsDataPage(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 800)
+	tt.Frame()
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	a.settingsPage.Set(2)
+	tt.Frame()
+	for _, want := range []string{"数据目录", "rules/", "settings.json", "全链路表格转换", "打开规则文件夹"} {
+		if !tt.HasText(want) {
+			t.Errorf("data page lacks %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("规则与数据") {
+		t.Errorf("old settings section should be gone")
+	}
+}
+
+func TestSaveAndRenameUserRule(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 800)
+	tt.Frame()
+	a.SaveRulesAs()
+	tt.Frame()
+	if !tt.HasText("把当前转换规则保存为用户规则") {
+		t.Fatalf("save-as dialog missing: %v", tt.Texts())
+	}
+	a.ruleNameValue.Set("测试规则")
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.ruleName != "测试规则" || a.ruleBuiltin {
+		t.Fatalf("active rule = %q builtin=%v", a.ruleName, a.ruleBuiltin)
+	}
+	list := listUserRules()
+	if len(list) != 1 || list[0].Name != "测试规则" {
+		t.Fatalf("library = %+v", list)
+	}
+	if err := tt.Click("规则"); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range tt.Menu() {
+		if item == "✓ 测试规则" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("rule menu lacks saved user rule: %v", tt.Menu())
+	}
+	tt.CloseMenu()
+	a.RenameCurrentRule()
+	tt.Frame()
+	a.ruleNameValue.Set("重命名规则")
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	list = listUserRules()
+	if len(list) != 1 || list[0].Name != "重命名规则" || a.ruleName != "重命名规则" {
+		t.Fatalf("renamed library = %+v active=%q", list, a.ruleName)
+	}
+}
+
+func TestZoomBubbleShowsOnHover(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 800)
+	tt.Frame()
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	a.settingsPage.Set(1)
+	a.zoomPercent.Set(137)
+	tt.Frame()
+	if err := tt.Hover("缩放比例"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("137%") {
+		t.Fatalf("zoom bubble missing on hover: %v", tt.Texts())
+	}
+	tt.MoveTo(ui.Point{X: 20, Y: 20})
+	tt.Frame()
+	if tt.HasText("137%") {
+		t.Fatalf("zoom bubble should hide after leaving the slider")
 	}
 }
