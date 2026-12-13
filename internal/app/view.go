@@ -172,6 +172,7 @@ func (a *App) applyAppearance(idx int) {
 }
 
 func (a *App) titlebar() {
+	size := a.c.Size()
 	ui.Row().Style(titlebarStyle).Children(func() {
 		ui.Row().Style(
 			s.Height(s.Fill), s.Padding(0, 8, 0, 12),
@@ -180,17 +181,20 @@ func (a *App) titlebar() {
 			ui.Box().Style(s.Width(22), s.Height(22), s.Radius(5), s.Background(s.Palette.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Icon(iconGrid).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
 			})
-			ui.Text("FieldGo").Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.NoWrap(true))
-			ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Border))
-			ui.Icon(iconFile).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
-			ui.Text(func() string {
-				t := a.table.Get()
-				if t == nil {
-					return ""
-				}
-				return t.Name
-			}).Style(s.FontSize(11.5), s.SingleLine(true), s.MaxWidth(260))
-			size := a.c.Size()
+			ui.Show(func() bool { return size.Get().Width >= 760 }, func() {
+				ui.Text("FieldGo").Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.NoWrap(true))
+			})
+			ui.Show(func() bool { return size.Get().Width >= 560 }, func() {
+				ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Border))
+				ui.Icon(iconFile).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string {
+					t := a.table.Get()
+					if t == nil {
+						return ""
+					}
+					return t.Name
+				}).Style(s.FontSize(11.5), s.SingleLine(true), s.MaxWidth(220))
+			})
 			ui.Show(func() bool { return size.Get().Width >= 1000 }, func() {
 				ui.Text(func() string {
 					t := a.table.Get()
@@ -201,7 +205,7 @@ func (a *App) titlebar() {
 				}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			})
 		})
-		ui.Spacer()
+		ui.Spacer().DragWindow()
 		a.titleActions()
 		ui.Row().Style(s.NoShrink(true), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Button("").Label("最小化").Style(winBtnStyle).OnClick(func() {
@@ -230,28 +234,46 @@ func (a *App) titlebar() {
 }
 
 func (a *App) titleActions() {
+	size := a.c.Size()
+	wide := func() bool { return size.Get().Width >= 820 }
 	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.MenuButton("规则", func(m *ui.Menu) {
-			m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
-			m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
-			m.Separator()
-			m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
-			m.Item("恢复默认规则").OnClick(a.ResetRules)
-			m.Separator()
-			m.Item("上次规则").OnClick(a.ApplySavedRules)
-		}).Disabled(a.busy).Style(titleBtnStyle)
-		ui.Button("").Label("打开表格").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
-			ui.Icon(iconImport).Style(s.Width(14), s.Height(14))
-			ui.Text("打开")
+		ui.Show(func() bool { return size.Get().Width >= 560 }, func() {
+			ui.MenuButton("规则", func(m *ui.Menu) {
+				m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
+				m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
+				m.Separator()
+				m.Item("客户订单示例").OnClick(a.LoadCustomerSample)
+				m.Item("恢复默认规则").OnClick(a.ResetRules)
+				m.Separator()
+				m.Item("上次规则").OnClick(a.ApplySavedRules)
+			}).Disabled(a.busy).Style(titleBtnStyle)
 		})
-		ui.Button("").Label("导出转换结果").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseExport).Children(func() {
-			ui.Icon(iconExport).Style(s.Width(14), s.Height(14))
-			ui.Text("导出")
+		ui.Show(wide, func() {
+			ui.Button("").Label("打开表格").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
+				ui.Icon(iconImport).Style(s.Width(14), s.Height(14))
+				ui.Text("打开")
+			})
+			ui.Button("").Label("导出转换结果").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseExport).Children(func() {
+				ui.Icon(iconExport).Style(s.Width(14), s.Height(14))
+				ui.Text("导出")
+			})
+		}, func() {
+			ui.Button("").Label("打开表格").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("打开表格").OnClick(a.ChooseImport).Children(func() {
+				ui.Icon(iconImport).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Button("").Label("导出转换结果").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("导出转换结果").OnClick(a.ChooseExport).Children(func() {
+				ui.Icon(iconExport).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
 		})
 		ui.Button("").Label("设置").Style(titleIconBtnStyle).Tooltip("设置").OnClick(func() { a.settingsOpen.Set(true) }).Children(func() {
 			ui.Icon(iconGear).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Button("").Label("帮助").Style(titleIconBtnStyle).Tooltip("帮助").Menu(func(m *ui.Menu) {
+			if size.Peek().Width < 560 {
+				m.Item("导出规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
+				m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
+				m.Separator()
+			}
 			m.Item("设置…").OnClick(func() { a.settingsOpen.Set(true) })
 			m.Separator()
 			m.Item("关于 FieldGo").OnClick(func() { a.aboutOpen.Set(true) })
@@ -1009,11 +1031,20 @@ func (a *App) dialogs() {
 
 func (a *App) settingsDialog() {
 	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
-		panel.Label("设置").Style(s.Width(500), s.Padding(18))
+		panel.Label("设置").Style(s.Width(func() s.Length {
+			w := a.c.Size().Get().Width - 32
+			if w > 500 {
+				w = 500
+			}
+			if w < 280 {
+				w = 280
+			}
+			return s.Px(w)
+		}), s.Padding(18))
 		scrollH := func() s.Length {
 			h := a.c.Size().Get().Height - 170
-			if h < 260 {
-				h = 260
+			if h < 120 {
+				h = 120
 			}
 			if h > 500 {
 				h = 500

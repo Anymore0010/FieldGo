@@ -51,3 +51,41 @@ func TestRuleMenuAndSettings(t *testing.T) {
 		t.Fatalf("appearance = %v, want dark", got)
 	}
 }
+
+func TestTitlebarFitsNarrow(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	for _, w := range []int{700, 500, 360} {
+		tt := ui.NewTester(a.View, float32(w), 700)
+		tt.Frame()
+		for _, name := range []string{"打开表格", "导出转换结果", "设置", "帮助", "最小化", "最大化", "关闭"} {
+			r, ok := tt.Find(name)
+			if !ok {
+				t.Fatalf("%d: %s missing", w, name)
+			}
+			if r.X < -1 || r.X+r.W > float32(w)+1 {
+				t.Errorf("%d: %s at %v exceeds width", w, name, r)
+			}
+		}
+	}
+}
+
+func TestSettingsFitsNarrow(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	tt := ui.NewTester(a.View, 360, 500)
+	tt.Frame()
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, name := range []string{"外观", "界面缩放", "完成"} {
+		r, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("%s missing", name)
+		}
+		if r.X < -1 || r.X+r.W > 361 || r.Y < -1 || r.Y+r.H > 501 {
+			t.Errorf("%s at %v exceeds viewport", name, r)
+		}
+	}
+}
