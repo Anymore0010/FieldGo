@@ -51,6 +51,7 @@ type App struct {
 	seq           int64
 	sourcePaths   []string
 	sessionSample string
+	sessionMerge  string
 	rulesPath     string
 	savedRules    []converter.Rule
 	savedName     string
@@ -240,7 +241,7 @@ func (a *App) ChooseImport() {
 			})
 			return
 		}
-		a.loadPaths(paths, 0)
+		a.loadPaths(paths, 0, "")
 	}()
 }
 
@@ -250,7 +251,7 @@ func (a *App) ImportPaths(paths []string) {
 		return
 	}
 	a.busy.Set(true)
-	go a.loadPaths(paths, 0)
+	go a.loadPaths(paths, 0, "")
 }
 
 func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
@@ -258,7 +259,7 @@ func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
 }
 
 // loadPaths must run with busy already true.
-func (a *App) loadPaths(paths []string, tab int) {
+func (a *App) loadPaths(paths []string, tab int, restoreMerge string) {
 	tables := make([]*converter.Table, 0, len(paths))
 	for _, path := range paths {
 		t, err := converter.Load(path)
@@ -274,7 +275,7 @@ func (a *App) loadPaths(paths []string, tab int) {
 		tables = append(tables, t)
 	}
 	sameSchema := len(tables) <= 1 || converter.SameFieldSet(tables)
-	if !sameSchema {
+	if !sameSchema && restoreMerge != "rows" {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Parent:        a.win,
 			Type:          mygo.MessageWarning,
@@ -295,8 +296,10 @@ func (a *App) loadPaths(paths []string, tab int) {
 	}
 	t := converter.MergeTables(tables)
 	mode := "追加行"
+	merge := "append"
 	if !sameSchema {
 		mode = "按行号横向合并"
+		merge = "rows"
 	}
 	rules := converter.DefaultRules(t.Fields)
 	appliedSaved := false
@@ -307,6 +310,7 @@ func (a *App) loadPaths(paths []string, tab int) {
 	a.c.Post(func() {
 		a.sourcePaths = append([]string(nil), paths...)
 		a.sessionSample = ""
+		a.sessionMerge = merge
 		a.applyTable(t, rules)
 		a.tab.Set(tab)
 		a.busy.Set(false)
@@ -629,6 +633,7 @@ func (a *App) LoadCustomerSample() {
 	}
 	a.sourcePaths = nil
 	a.sessionSample = "customer"
+	a.sessionMerge = ""
 	a.applyTable(t, converter.CustomerSampleRules())
 	a.tab.Set(0)
 	a.ready = true

@@ -15,6 +15,7 @@ type sessionState struct {
 	Sources []string `json:"sources,omitempty"`
 	Sample  string   `json:"sample,omitempty"`
 	Tab     int      `json:"tab,omitempty"`
+	Merge   string   `json:"merge,omitempty"`
 }
 
 func sessionPath() (string, error) {
@@ -40,6 +41,9 @@ func loadSession() sessionState {
 	}
 	if s.Tab < 0 || s.Tab > 1 {
 		s.Tab = 0
+	}
+	if s.Merge != "rows" && s.Merge != "append" {
+		s.Merge = ""
 	}
 	clean := s.Sources[:0]
 	for _, p := range s.Sources {
@@ -79,6 +83,7 @@ func (a *App) saveSessionNow() {
 		Sources: append([]string(nil), a.sourcePaths...),
 		Sample:  a.sessionSample,
 		Tab:     a.tab.Peek(),
+		Merge:   a.sessionMerge,
 	}
 	_ = saveSession(s)
 }
@@ -89,8 +94,9 @@ func (a *App) restoreSession() {
 	s := loadSession()
 	if len(s.Sources) > 0 {
 		a.sourcePaths = append([]string(nil), s.Sources...)
+		a.sessionMerge = s.Merge
 		a.busy.Set(true)
-		go a.loadPaths(s.Sources, s.Tab)
+		go a.loadPaths(s.Sources, s.Tab, s.Merge)
 		return
 	}
 	if s.Sample == "customer" {
@@ -104,11 +110,13 @@ func (a *App) restoreSession() {
 			rules = a.savedRules
 		}
 		a.sessionSample = "customer"
+		a.sessionMerge = ""
 		a.applyTable(t, rules)
 		if s.Tab == 1 {
 			a.tab.Set(1)
 		}
 		a.ready = true
+		a.schedulePersist()
 		return
 	}
 	a.ready = true

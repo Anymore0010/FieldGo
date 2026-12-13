@@ -223,12 +223,12 @@ func TestFirstRunShowsOpenPrompt(t *testing.T) {
 
 func TestSessionRoundTrip(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
-	want := sessionState{Sources: []string{`C:\a.xlsx`, `C:\b.csv`}, Tab: 1}
+	want := sessionState{Sources: []string{`C:\a.xlsx`, `C:\b.csv`}, Tab: 1, Merge: "rows"}
 	if err := saveSession(want); err != nil {
 		t.Fatal(err)
 	}
 	got := loadSession()
-	if len(got.Sources) != 2 || got.Sources[1] != want.Sources[1] || got.Tab != 1 {
+	if len(got.Sources) != 2 || got.Sources[1] != want.Sources[1] || got.Tab != 1 || got.Merge != "rows" {
 		t.Fatalf("session = %+v", got)
 	}
 }
@@ -240,7 +240,7 @@ func TestRestoreSessionReopensSources(t *testing.T) {
 	if err := os.WriteFile(src, []byte("a,b\n1,2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveSession(sessionState{Sources: []string{src}, Tab: 1}); err != nil {
+	if err := saveSession(sessionState{Sources: []string{src}, Tab: 1, Merge: "append"}); err != nil {
 		t.Fatal(err)
 	}
 	a := New()
@@ -261,7 +261,7 @@ func TestRestoreSessionReopensSources(t *testing.T) {
 	}
 	a.saveSessionNow()
 	next := loadSession()
-	if len(next.Sources) != 1 || next.Sources[0] != src || next.Tab != 1 {
+	if len(next.Sources) != 1 || next.Sources[0] != src || next.Tab != 1 || next.Merge != "append" {
 		t.Fatalf("saved session = %+v", next)
 	}
 }

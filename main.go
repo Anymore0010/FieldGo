@@ -34,15 +34,15 @@ func main() {
 		}
 		workW := float32(d.WorkArea.Width) / scale
 		workH := float32(d.WorkArea.Height) / scale
-		width := int(math.Min(1460, math.Max(640, float64(workW-16))))
-		height := int(math.Min(900, math.Max(400, float64(workH-16))))
+		width := int(math.Min(1728, math.Max(640, float64(workW-24))))
+		height := int(math.Min(1040, math.Max(400, float64(workH-24))))
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:             "FieldGo",
 			Width:             width,
 			Height:            height,
 			MinWidth:          640,
 			MinHeight:         400,
-			StateKey:          "main-v2",
+			StateKey:          "main-v3",
 			TitleBarStyle:     mygo.TitleBarHidden,
 			HideWindowButtons: true,
 			BackgroundColor:   "#F1F3EF",
