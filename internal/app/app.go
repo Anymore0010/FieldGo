@@ -35,6 +35,7 @@ type App struct {
 	layout  *ui.Signal[int]
 
 	query        *ui.Signal[string]
+	newQuery     *ui.Signal[string]
 	activeSource *ui.Signal[string]
 	activeRule   *ui.Signal[string]
 	showOrig     *ui.Signal[bool]
@@ -75,6 +76,7 @@ func New() *App {
 		preview:       ui.NewSignal(&converter.Preview{}),
 		layout:        ui.NewSignal(1),
 		query:         ui.NewSignal(""),
+		newQuery:      ui.NewSignal(""),
 		activeSource:  ui.NewSignal(""),
 		activeRule:    ui.NewSignal(""),
 		showOrig:      ui.NewSignal(false),
@@ -123,6 +125,7 @@ func (a *App) currentTable() *converter.Table {
 func (a *App) applyTable(t *converter.Table, rules []converter.Rule) {
 	a.table.Set(t)
 	a.query.Set("")
+	a.newQuery.Set("")
 	a.activeSource.Set("")
 	a.setRules(rules)
 	a.refresh()
