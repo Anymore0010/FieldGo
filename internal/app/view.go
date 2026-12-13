@@ -424,7 +424,7 @@ func (a *App) page() {
 	a.pageSet = true
 	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
 		a.carouselPage()
-		ui.Show(func() bool { return a.collapsed.Get() || a.collapseAlpha.Get() > 0.01 }, func() {
+		ui.Show(func() bool { return a.collapsed.Get() || a.collapseAlpha.Get() > 0 }, func() {
 			ui.Box().Style(
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
 				s.Background(s.Transparent), s.ZIndex(10),
