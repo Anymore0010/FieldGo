@@ -270,7 +270,7 @@ func TestDesktopLayouts(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
 	loadTestSample(a)
-	for _, size := range [][2]float32{{1920, 1040}, {1366, 744}, {1280, 696}} {
+	for _, size := range [][2]float32{{1728, 936}, {1229, 655}, {1152, 612}} {
 		tt := ui.NewTester(a.View, size[0], size[1])
 		tt.Frame()
 		for _, name := range []string{"打开源表", "导出新表", "设置", "帮助", "关闭"} {
