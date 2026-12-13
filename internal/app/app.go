@@ -214,8 +214,9 @@ func (a *App) ChooseImport() {
 	parent := a.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent: parent,
-			Title:  "导入表格",
+			Parent:   parent,
+			Title:    "打开源表",
+			Multiple: true,
 			Filters: []mygo.FileFilter{
 				{Name: "表格与 JSON", Extensions: []string{"xlsx", "xlsm", "xltx", "xls", "csv", "tsv", "txt", "jsonl", "ndjson", "json"}},
 				{Name: "Excel 工作簿", Extensions: []string{"xlsx", "xlsm", "xltx", "xls"}},
@@ -236,33 +237,39 @@ func (a *App) ChooseImport() {
 			})
 			return
 		}
-		a.loadPath(paths[0])
+		a.loadPaths(paths)
 	}()
 }
 
-// ImportPaths loads dropped files; the first one wins.
+// ImportPaths loads one or more dropped files and merges them into the source table.
 func (a *App) ImportPaths(paths []string) {
 	if a.busy.Get() || len(paths) == 0 {
 		return
 	}
 	a.busy.Set(true)
-	go a.loadPath(paths[0])
+	go a.loadPaths(paths)
 }
 
 func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
 	return len(a.savedRules) > 0 && rulesCompatible(fields, a.savedRules)
 }
 
-// loadPath must run with busy already true.
-func (a *App) loadPath(path string) {
-	t, err := converter.Load(path)
-	if err != nil {
-		a.c.Post(func() {
-			a.busy.Set(false)
-			a.toastError("导入失败：" + err.Error())
-		})
-		return
+// loadPaths must run with busy already true.
+func (a *App) loadPaths(paths []string) {
+	tables := make([]*converter.Table, 0, len(paths))
+	for _, path := range paths {
+		t, err := converter.Load(path)
+		if err != nil {
+			msg := err.Error()
+			a.c.Post(func() {
+				a.busy.Set(false)
+				a.toastError("导入失败：" + msg)
+			})
+			return
+		}
+		tables = append(tables, t)
 	}
+	t := converter.MergeTables(tables)
 	rules := converter.DefaultRules(t.Fields)
 	appliedSaved := false
 	if a.rulesCompatibleFor(t.Fields) {
@@ -272,11 +279,14 @@ func (a *App) loadPath(path string) {
 	a.c.Post(func() {
 		a.applyTable(t, rules)
 		a.busy.Set(false)
-		if appliedSaved {
-			a.toast(fmt.Sprintf("已导入 %d 行 · 已应用上次规则", len(t.Rows)))
-		} else {
-			a.toast(fmt.Sprintf("已导入 %d 行 · %d 个字段", len(t.Rows), len(t.Fields)))
+		prefix := fmt.Sprintf("已导入 %d 行 · %d 个字段", len(t.Rows), len(t.Fields))
+		if len(paths) > 1 {
+			prefix = fmt.Sprintf("已合并 %d 张源表 · %d 行 · %d 个字段", len(paths), len(t.Rows), len(t.Fields))
 		}
+		if appliedSaved {
+			prefix += " · 已应用上次规则"
+		}
+		a.toast(prefix)
 	})
 }
 
@@ -286,7 +296,7 @@ func (a *App) ChooseExport() {
 		return
 	}
 	if len(a.rules.Peek()) == 0 {
-		a.toastError("请先添加转换规则")
+		a.toastError("请先新建输出列")
 		return
 	}
 	t := a.currentTable()
@@ -297,7 +307,7 @@ func (a *App) ChooseExport() {
 	go func() {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent:      parent,
-			Title:       "导出转换结果",
+			Title:       "导出新表",
 			DefaultPath: defaultPath,
 			Filters: []mygo.FileFilter{
 				{Name: "Excel 工作簿", Extensions: []string{"xlsx"}},
@@ -343,9 +353,9 @@ func (a *App) ChooseExport() {
 func defaultExportPath(t *converter.Table) string {
 	base := strings.TrimSuffix(t.Name, filepath.Ext(t.Name))
 	if base == "" {
-		base = "转换结果"
+		base = "新表"
 	}
-	name := base + "_转换.xlsx"
+	name := base + "_新表.xlsx"
 	if t.Path != "" {
 		return filepath.Join(filepath.Dir(t.Path), name)
 	}
@@ -498,7 +508,7 @@ func (a *App) ExportRules() {
 	go func() {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent:      parent,
-			Title:       "保存转换规则",
+			Title:       "导出规则",
 			DefaultPath: defaultPath,
 			Filters:     []mygo.FileFilter{{Name: "规则文件", Extensions: []string{"json"}}},
 		})
@@ -545,7 +555,7 @@ func (a *App) ImportRules() {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:  parent,
-			Title:   "载入转换规则",
+			Title:   "导入规则",
 			Filters: []mygo.FileFilter{{Name: "规则文件", Extensions: []string{"json"}}},
 		})
 		if err != nil || len(paths) == 0 {
@@ -568,7 +578,7 @@ func (a *App) ImportRules() {
 			a.layoutChanged()
 			a.tab.Set(0)
 			a.rulesPath = paths[0]
-			a.toast(fmt.Sprintf("已载入 %d 条转换规则", len(set.Rules)))
+			a.toast(fmt.Sprintf("已载入 %d 条规则", len(set.Rules)))
 		})
 	}()
 }
@@ -586,25 +596,19 @@ func (a *App) LoadCustomerSample() {
 
 func (a *App) AddRule() {
 	t := a.currentTable()
-	if len(t.Fields) == 0 {
-		a.toastError("没有可用字段")
-		return
+	name := a.uniqueOutputName("新字段")
+	r := converter.Rule{
+		ID:        a.nextID(),
+		Source:    "",
+		Target:    name,
+		Transform: converter.TransformConstant,
+		Type:      converter.TypeText,
 	}
-	used := map[string]bool{}
-	for _, m := range a.rules.Peek() {
-		used[m.source.Get()] = true
-	}
-	src := t.Fields[0].Name
-	for _, f := range t.Fields {
-		if !used[f.Name] {
-			src = f.Name
-			break
-		}
-	}
-	r := converter.NewRule(a.nextID(), src, src)
-	models := append(append([]*RuleModel(nil), a.rules.Peek()...), newRuleModel(a, r, t.Fields))
-	for i, m := range models {
-		m.pos = i
+	m := newRuleModel(a, r, t.Fields)
+	m.autoTarget = true
+	models := append(append([]*RuleModel(nil), a.rules.Peek()...), m)
+	for i, model := range models {
+		model.pos = i
 	}
 	a.rules.Set(models)
 	a.layoutChanged()
@@ -616,6 +620,22 @@ func (a *App) AddRule() {
 			}
 		}
 	})
+}
+
+func (a *App) uniqueOutputName(base string) string {
+	used := map[string]bool{}
+	for _, m := range a.rules.Peek() {
+		used[strings.TrimSpace(m.target.Peek())] = true
+	}
+	if !used[base] {
+		return base
+	}
+	for i := 2; ; i++ {
+		name := fmt.Sprintf("%s %d", base, i)
+		if !used[name] {
+			return name
+		}
+	}
 }
 
 func (a *App) DeleteRule(id string) {

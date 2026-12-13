@@ -70,6 +70,11 @@ var (
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 	)
+	panelActionStyle = s.Of(
+		s.Height(26), s.Padding(3, 8), s.Gap(5), s.FontSize(11), s.Radius(6),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
 	panelStyle = s.Of(
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(11), s.Overflow(s.Clip),
@@ -252,19 +257,19 @@ func (a *App) titleActions() {
 			}).Disabled(a.busy).Style(titleBtnStyle)
 		})
 		ui.Show(wide, func() {
-			ui.Button("").Label("打开表格").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
+			ui.Button("").Label("打开源表").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
 				ui.Icon(iconImport).Style(s.Width(14), s.Height(14))
 				ui.Text("打开")
 			})
-			ui.Button("").Label("导出转换结果").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseExport).Children(func() {
+			ui.Button("").Label("导出新表").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseExport).Children(func() {
 				ui.Icon(iconExport).Style(s.Width(14), s.Height(14))
 				ui.Text("导出")
 			})
 		}, func() {
-			ui.Button("").Label("打开表格").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("打开表格").OnClick(a.ChooseImport).Children(func() {
+			ui.Button("").Label("打开源表").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("打开源表").OnClick(a.ChooseImport).Children(func() {
 				ui.Icon(iconImport).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Button("").Label("导出转换结果").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("导出转换结果").OnClick(a.ChooseExport).Children(func() {
+			ui.Button("").Label("导出新表").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("导出新表").OnClick(a.ChooseExport).Children(func() {
 				ui.Icon(iconExport).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 			})
 		})
@@ -295,7 +300,7 @@ func (a *App) toolbar() {
 	})
 }
 
-// page is one continuous horizontal surface: 原表 | 转换规则 | 新表. The tabs
+// page is one continuous horizontal surface: 源表 | 输出字段 | 新表. The tabs
 // scroll to either side; the middle stays between them with a fixed width.
 func (a *App) page() {
 	ui.DynamicOn(func() int { return int(a.c.Size().Get().Width) }, func(_ int) {
@@ -460,7 +465,7 @@ func (a *App) fieldsPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(panelHeadStyle).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
-				ui.Text("源字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+				ui.Text("源表字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 				a.countBadge(func() int { return len(a.table.Get().Fields) })
 			})
 			ui.TextInput(a.query).Placeholder("搜索字段").Label("搜索字段").Style(inputStyle)
@@ -568,11 +573,12 @@ func typeColor(t converter.ValueType) s.Color {
 func (a *App) rulesPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center)).Children(func() {
-			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			ui.Text("输出字段").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			a.countBadge(func() int { return len(a.rules.Get()) })
 			ui.Spacer()
-			ui.Button("").Label("添加转换字段").Style(iconBtnStyle).Tooltip("添加转换字段").OnClick(a.AddRule).Children(func() {
-				ui.Icon(iconPlus).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			ui.Button("").Label("新建空列").Style(panelActionStyle).Tooltip("新建一个空值输出列").OnClick(a.AddRule).Children(func() {
+				ui.Icon(iconPlus).Style(s.Width(13), s.Height(13))
+				ui.Text("新建空列")
 			})
 		})
 		ui.ScrollView().Style(s.Padding(10), s.Gap(10), s.Grow(1), s.MinHeight(0)).Children(func() {
@@ -582,8 +588,8 @@ func (a *App) rulesPanel() {
 			ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
 				ui.Box().Style(s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-						ui.Text("还没有转换规则").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
-						ui.Text("点右上角的 +，或选择一个预设").Style(hintStyle)
+						ui.Text("还没有输出字段").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+						ui.Text("点右上角「新建空列」，再从源字段中选择数据").Style(hintStyle)
 					})
 				})
 			})
@@ -597,6 +603,7 @@ func (a *App) ruleCard(m *RuleModel) {
 	for i, f := range fields {
 		names[i] = f.Name
 	}
+	sourceIDs := append([]string{""}, names...)
 	card := ui.Column().Style(cardStyle)
 	card.Style(s.Dynamic(func() s.Attr {
 		active := a.activeSource.Get()
@@ -608,9 +615,9 @@ func (a *App) ruleCard(m *RuleModel) {
 	card.Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(20))
-			ui.Text("转换方式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Text("生成方式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.SelectNamed(m.transform, transformIDs, transformName).
-				Label("转换方式").Style(inputStyle, s.Grow(1), s.MinWidth(120)).
+				Label("生成方式").Style(inputStyle, s.Grow(1), s.MinWidth(120)).
 				OnChange(func() { a.transformChanged(m, fields) })
 			ui.Button("").Label("删除规则").Style(iconBtnStyle).OnClick(func() { a.DeleteRule(m.id) }).Tooltip("删除规则").Children(func() {
 				ui.Icon(iconTrash).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
@@ -622,14 +629,19 @@ func (a *App) ruleCard(m *RuleModel) {
 					Style(inputStyle, s.Grow(1), s.MinWidth(120)).
 					OnChange(func() { a.cellsChanged() })
 			}, func() {
-				ui.SelectNamed(m.source, names, nil).Label("来源字段").
+				ui.SelectNamed(m.source, sourceIDs, func(v string) string {
+					if v == "" {
+						return "无来源（空值）"
+					}
+					return v
+				}).Label("来源列").
 					Style(inputStyle, s.Grow(1), s.MinWidth(120)).
 					OnChange(func() { a.sourceChanged(m) })
 			})
 			ui.Icon(iconArrow).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
 			ti := ui.TextInput(m.target)
-			ti.Placeholder("目标字段名")
-			ti.Label("目标字段名")
+			ti.Placeholder("输出列名")
+			ti.Label("输出列名")
 			ti.Style(inputStyle, s.Grow(1), s.MinWidth(110))
 			ti.OnChange(func() {
 				m.autoTarget = false
@@ -639,8 +651,8 @@ func (a *App) ruleCard(m *RuleModel) {
 		})
 		ui.Show(func() bool { return !m.isJSON() }, func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("目标类型").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-				ui.SelectNamed(m.typ, typeIDs, typeName).Label("目标类型").
+				ui.Text("输出类型").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+				ui.SelectNamed(m.typ, typeIDs, typeName).Label("输出类型").
 					Style(inputStyle, s.Width(88)).OnChange(func() { a.layoutChanged() })
 				a.paramControls(m, names)
 			})
@@ -785,8 +797,26 @@ func (a *App) transformChanged(m *RuleModel, fields []converter.Field) {
 }
 
 func (a *App) sourceChanged(m *RuleModel) {
+	src := strings.TrimSpace(m.source.Get())
+	if src == "" {
+		if m.autoTarget || strings.TrimSpace(m.target.Get()) == "" {
+			m.target.Set(a.uniqueOutputName("新字段"))
+			m.autoTarget = true
+		}
+		switch converter.Transform(m.transform.Get()) {
+		case converter.TransformConstant, converter.TransformTemplate, converter.TransformJSON, converter.TransformCompare, converter.TransformCombine:
+		default:
+			m.transform.Set(string(converter.TransformConstant))
+			m.constant.Set("")
+		}
+		a.layoutChanged()
+		return
+	}
+	if converter.Transform(m.transform.Get()) == converter.TransformConstant && strings.TrimSpace(m.constant.Get()) == "" {
+		m.transform.Set(string(converter.TransformNone))
+	}
 	if m.autoTarget || strings.TrimSpace(m.target.Get()) == "" {
-		m.target.Set(m.source.Get())
+		m.target.Set(src)
 		m.autoTarget = true
 	}
 	a.layoutChanged()
@@ -797,7 +827,7 @@ func (a *App) previewPanel() {
 	ui.Column().Style(panelStyle, s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Gap(16)).Children(func() {
 			ui.Row().Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-				ui.Text("实时预览").Style(s.FontSize(13), s.FontWeight(s.Semibold))
+				ui.Text("新表预览").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 				ui.Text(func() string {
 					p := a.preview.Get()
 					if p == nil {
@@ -869,7 +899,7 @@ func (a *App) previewTable() {
 		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
 			ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 				ui.Text("暂无可预览的字段").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
-				ui.Text("先在转换规则中添加映射").Style(hintStyle)
+				ui.Text("先在输出字段中新建一列").Style(hintStyle)
 			})
 		})
 		return
@@ -1006,7 +1036,7 @@ func (a *App) dialogs() {
 					ui.Text("版本 " + appVersion + " · 原生桌面版").Style(mutedStyle)
 				})
 			})
-			ui.Text("导入 Excel、CSV 或 JSONL，配置字段映射与转换规则，实时预览并导出。").Style(s.FontSize(12), s.Wrap(true))
+			ui.Text("导入一张或多张源表，从源表字段生成一张新的输出表，实时预览并导出。").Style(s.FontSize(12), s.Wrap(true))
 			ui.Text("输入：.xlsx · .xlsm · .xls · .csv · .tsv · .jsonl · .json").Style(mutedStyle, s.Wrap(true))
 			ui.Text("输出：.xlsx · .csv · .tsv · .jsonl · .json").Style(mutedStyle, s.Wrap(true))
 			ui.Text("当前规则自动保存在应用数据中，下次打开或导入同列表格时直接复用；也可以导出 / 导入规则文件。").Style(mutedStyle, s.Wrap(true))
@@ -1021,7 +1051,7 @@ func (a *App) dialogs() {
 		ui.Column().Style(s.Gap(10)).Children(func() {
 			ui.Text("键盘快捷键").Style(s.FontSize(15), s.FontWeight(s.Semibold))
 			for _, row := range [][2]string{
-				{"导入表格", "Ctrl O"}, {"导出转换结果", "Ctrl S"},
+				{"打开源表", "Ctrl O"}, {"导出新表", "Ctrl S"},
 				{"导出规则", "Ctrl Shift E"}, {"导入规则", "Ctrl Shift I"},
 				{"添加转换字段", "Ctrl Shift N"}, {"对比原值", "Ctrl D"},
 				{"设置", "Ctrl ,"}, {"全屏 / 还原", "F11"}, {"关闭对话框", "Esc"},

@@ -78,6 +78,12 @@ func (r *Runner) lookup(name string) int {
 func (r *Runner) compileRule(rule Rule) compiledRule {
 	c := compiledRule{rule: rule, target: TargetName(rule), source: r.lookup(rule.Source), secondary: r.lookup(rule.Secondary)}
 	refs := map[string]bool{}
+	if strings.TrimSpace(rule.Source) != "" && c.source < 0 {
+		c.err = "来源字段不存在：" + rule.Source
+	}
+	if strings.TrimSpace(rule.Secondary) != "" && c.secondary < 0 {
+		c.err = "附加字段不存在：" + rule.Secondary
+	}
 	if c.source >= 0 {
 		refs[rule.Source] = true
 	}
@@ -115,9 +121,6 @@ func (r *Runner) compileRule(rule Rule) compiledRule {
 				refs[r.fields[f.field].Name] = true
 			}
 		}
-	}
-	if rule.Transform != TransformConstant && rule.Transform != TransformTemplate && rule.Transform != TransformJSON && rule.Transform != TransformCompare && c.source < 0 {
-		c.err = "未选择来源字段"
 	}
 	for name := range refs {
 		c.refs = append(c.refs, name)
@@ -423,6 +426,9 @@ func (c *compiledRule) apply(row []string) Cell {
 	if c.err != "" {
 		cell.Text = raw
 		cell.Err = c.err
+		return cell
+	}
+	if c.source < 0 && c.rule.Transform != TransformConstant && c.rule.Transform != TransformTemplate && c.rule.Transform != TransformJSON && c.rule.Transform != TransformCompare && c.rule.Transform != TransformCombine {
 		return cell
 	}
 	val := raw

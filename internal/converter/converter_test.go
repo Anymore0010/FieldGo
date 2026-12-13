@@ -198,3 +198,42 @@ func TestJSONKeepsAngleBrackets(t *testing.T) {
 		t.Fatalf("jsonl = %s", data)
 	}
 }
+
+func TestEmptySourceColumn(t *testing.T) {
+	fields := []Field{{Name: "a", Column: 0}}
+	rules := []Rule{{Source: "", Target: "空列", Transform: TransformNone, Type: TypeText}}
+	p := Compile(fields, rules).Preview([][]string{{"x"}}, 1)
+	if p.Issues != 0 || p.Rows[0][0].Text != "" {
+		t.Fatalf("empty column = %+v issues=%d", p.Rows[0][0], p.Issues)
+	}
+	if Header(rules)[0] != "空列" {
+		t.Fatalf("header = %v", Header(rules))
+	}
+}
+
+func TestMergeTablesSameSchemaAppendsRows(t *testing.T) {
+	a := &Table{Name: "a.csv", Fields: []Field{{Name: "x", Column: 0}, {Name: "y", Column: 1}}, Rows: [][]string{{"1", "2"}}}
+	b := &Table{Name: "b.csv", Fields: []Field{{Name: "y", Column: 0}, {Name: "x", Column: 1}}, Rows: [][]string{{"4", "3"}}}
+	got := MergeTables([]*Table{a, b})
+	if len(got.Rows) != 2 || got.Rows[1][0] != "3" || got.Rows[1][1] != "4" {
+		t.Fatalf("appended rows = %v", got.Rows)
+	}
+	if got.Fields[0].Name != "x" || got.Fields[1].Name != "y" {
+		t.Fatalf("fields = %v", got.Fields)
+	}
+}
+
+func TestMergeTablesDifferentSchemaJoinsByRow(t *testing.T) {
+	a := &Table{Name: "a.csv", Fields: []Field{{Name: "id", Column: 0}}, Rows: [][]string{{"1"}, {"2"}}}
+	b := &Table{Name: "b.csv", Fields: []Field{{Name: "score", Column: 0}}, Rows: [][]string{{"90"}}}
+	got := MergeTables([]*Table{a, b})
+	if len(got.Rows) != 2 {
+		t.Fatalf("rows = %v", got.Rows)
+	}
+	if got.Fields[1].Name != "b.score" {
+		t.Fatalf("fields = %v", got.Fields)
+	}
+	if got.Rows[1][1] != "" || got.Rows[0][1] != "90" {
+		t.Fatalf("joined rows = %v", got.Rows)
+	}
+}

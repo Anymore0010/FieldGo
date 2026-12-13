@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Anymore0010/fieldgo/internal/converter"
 )
 
 func TestRuleMenuAndSettings(t *testing.T) {
@@ -50,6 +52,18 @@ func TestRuleMenuAndSettings(t *testing.T) {
 	if got := a.appearance.Peek(); got != 2 {
 		t.Fatalf("appearance = %v, want dark", got)
 	}
+	if err := tt.Click("完成"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("新建空列"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	rules := a.snapshotRules()
+	last := rules[len(rules)-1]
+	if last.Source != "" || last.Target != "新字段" || last.Transform != converter.TransformConstant {
+		t.Fatalf("new empty column = %+v", last)
+	}
 }
 
 func TestTitlebarFitsNarrow(t *testing.T) {
@@ -58,7 +72,7 @@ func TestTitlebarFitsNarrow(t *testing.T) {
 	for _, w := range []int{700, 500, 360} {
 		tt := ui.NewTester(a.View, float32(w), 700)
 		tt.Frame()
-		for _, name := range []string{"打开表格", "导出转换结果", "设置", "帮助", "最小化", "最大化", "关闭"} {
+		for _, name := range []string{"打开源表", "导出新表", "设置", "帮助", "最小化", "最大化", "关闭"} {
 			r, ok := tt.Find(name)
 			if !ok {
 				t.Fatalf("%d: %s missing", w, name)
@@ -108,8 +122,31 @@ func TestPreviewHeaderAdaptsToSidePane(t *testing.T) {
 	if tt.HasText("数据行") {
 		t.Fatal("narrow preview should hide stat tiles")
 	}
-	r, ok := tt.Find("实时预览")
+	r, ok := tt.Find("新表预览")
 	if !ok || r.X+r.W > 701 {
 		t.Fatalf("preview header out of bounds: %v %v", r, ok)
+	}
+}
+
+func TestMultilineTargetSurvivesView(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	target := "会话uid\n(同一组会话uid相同)"
+	a.setRules([]converter.Rule{{
+		ID: "x1", Source: "订单号", Target: target, Transform: converter.TransformNone, Type: converter.TypeText,
+	}})
+	a.refresh()
+	tt := ui.NewTester(a.View, 1400, 800)
+	tt.Frame()
+	got := a.snapshotRules()
+	if len(got) != 1 || got[0].Target != target {
+		t.Fatalf("target normalized: %q", got[0].Target)
+	}
+	headers := converter.Header(got)
+	if len(headers) != 1 || headers[0] != target {
+		t.Fatalf("export header normalized: %q", headers)
+	}
+	if !tt.HasText("生成方式") {
+		t.Fatal("rule card did not mount")
 	}
 }
