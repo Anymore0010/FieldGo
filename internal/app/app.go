@@ -14,7 +14,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/Anymore0010/fieldgo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/converter"
 )
 
 const (

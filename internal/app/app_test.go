@@ -3,7 +3,7 @@ package app
 import (
 	"testing"
 
-	"github.com/Anymore0010/fieldgo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/converter"
 )
 
 func TestRulesCompatibleWithSample(t *testing.T) {

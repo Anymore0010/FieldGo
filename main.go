@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/Anymore0010/fieldgo/internal/app"
+	"github.com/Anymore0010/FieldGo/internal/app"
 )
 
 //go:embed resources/icon.png

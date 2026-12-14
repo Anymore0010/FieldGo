@@ -9,7 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/Anymore0010/fieldgo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/converter"
 )
 
 var (
@@ -1976,6 +1976,6 @@ func (a *App) settingsAbout() {
 		ui.Text("支持格式：xlsx、xls、csv、tsv、txt、jsonl").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		ui.Text("MyGo 原生界面 · 本地转换，不上传数据").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		ui.Divider()
-		ui.Text("https://github.com/Anymore0010/fieldgo").Style(s.Font(monoStyleFont()), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true)).Selectable()
+		ui.Text("https://github.com/Anymore0010/FieldGo").Style(s.Font(monoStyleFont()), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true)).Selectable()
 	})
 }

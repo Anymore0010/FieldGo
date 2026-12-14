@@ -1,4 +1,4 @@
-module github.com/Anymore0010/fieldgo
+module github.com/Anymore0010/FieldGo
 
 go 1.27.5
 

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Anymore0010/fieldgo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/converter"
 )
 
 const (

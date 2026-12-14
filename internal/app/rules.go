@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/Anymore0010/fieldgo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/converter"
 )
 
 // RuleModel is one rule card's editable state. Each control edits its own

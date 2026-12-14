@@ -2,8 +2,8 @@
 /.mygo/
 mygo_windows_*.syso
 /dist/
-/fieldgo-dev.exe
-/fieldgo.exe
+/FieldGo-dev.exe
+/FieldGo.exe
 *.tmp
 /screenshot*.png
 /full*.png

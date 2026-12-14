@@ -3,7 +3,7 @@ package app
 import (
 	"encoding/json"
 
-	"github.com/Anymore0010/fieldgo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/converter"
 	"os"
 	"path/filepath"
 )

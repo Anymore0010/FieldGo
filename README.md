@@ -113,7 +113,7 @@ go tool mygo build
 产物在 `build/`。也可以直接构建便携单文件：
 
 ```sh
-go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/fieldgo.exe .
+go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/FieldGo.exe .
 ```
 
 Windows 图标由 `rsrc_windows_amd64.syso` 嵌入；更换 `resources/icon.ico` 后重新生成：
