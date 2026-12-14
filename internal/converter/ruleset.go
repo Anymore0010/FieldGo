@@ -189,7 +189,7 @@ func normalizeRules(rules []Rule) {
 			r.Secondary = ""
 		}
 		if strings.TrimSpace(r.Params.JSONMapping) != "" {
-			if fields, keys, err := parseJSONMapping(r.Params.JSONMapping); err == nil {
+			if fields, keys, ok := structuredJSONMapping(r.Params.JSONMapping); ok {
 				r.Params.JSONFields = fields
 				r.Params.JSONKeys = keys
 				r.Params.JSONMapping = ""
@@ -198,34 +198,72 @@ func normalizeRules(rules []Rule) {
 	}
 }
 
-// parseJSONMapping reads the v1 "output_key=source_field" lines.
-func parseJSONMapping(text string) ([]string, map[string]string, error) {
-	var fields []string
-	keys := map[string]string{}
+// jsonMappingEntry is one legacy "output_key=value" line. A quoted value is a
+// literal; anything else names a source field.
+type jsonMappingEntry struct {
+	key     string
+	value   string
+	literal bool
+}
+
+// parseJSONMapping reads the v1 "output_key=source_field_or_literal" lines.
+func parseJSONMapping(text string) ([]jsonMappingEntry, error) {
+	var out []jsonMappingEntry
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		var key, field string
+		var key, val string
 		switch {
 		case strings.ContainsRune(line, '\t'):
-			key, field, _ = strings.Cut(line, "\t")
+			key, val, _ = strings.Cut(line, "\t")
 		case strings.ContainsRune(line, '='):
-			key, field, _ = strings.Cut(line, "=")
+			key, val, _ = strings.Cut(line, "=")
 		case strings.ContainsRune(line, ','):
-			key, field, _ = strings.Cut(line, ",")
+			key, val, _ = strings.Cut(line, ",")
 		default:
-			return nil, nil, fmt.Errorf("JSON 映射行缺少 = ：%s", line)
+			return nil, fmt.Errorf("JSON 映射行缺少 = ：%s", line)
 		}
-		key, field = strings.TrimSpace(key), strings.TrimSpace(field)
-		if key == "" || field == "" {
-			return nil, nil, fmt.Errorf("JSON 映射行不完整：%s", line)
+		key, val = strings.TrimSpace(key), strings.TrimSpace(val)
+		if key == "" {
+			return nil, fmt.Errorf("JSON 映射的键为空：%s", line)
 		}
-		fields = append(fields, field)
-		keys[field] = key
+		entry := jsonMappingEntry{key: key, value: val}
+		if val == "" {
+			entry.literal = true
+		} else if (val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'') {
+			entry.literal = true
+			entry.value = unquote(val)
+		}
+		out = append(out, entry)
 	}
-	return fields, keys, nil
+	if len(out) == 0 {
+		return nil, fmt.Errorf("未填写 JSON 映射")
+	}
+	return out, nil
+}
+
+// structuredJSONMapping converts a legacy mapping only when every value is a
+// bare, unique source field. Literals and repeated fields cannot be expressed
+// by JSONFields+JSONKeys, so those keep the original mapping.
+func structuredJSONMapping(text string) ([]string, map[string]string, bool) {
+	entries, err := parseJSONMapping(text)
+	if err != nil {
+		return nil, nil, false
+	}
+	fields := make([]string, 0, len(entries))
+	keys := make(map[string]string, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		if entry.literal || entry.value == "" || seen[entry.value] {
+			return nil, nil, false
+		}
+		seen[entry.value] = true
+		fields = append(fields, entry.value)
+		keys[entry.value] = entry.key
+	}
+	return fields, keys, true
 }
 
 func cloneRules(rules []Rule) []Rule {
@@ -296,9 +334,11 @@ func ReferencedFields(rules []Rule) []string {
 		for name := range r.Params.JSONKeys {
 			add(name)
 		}
-		if fields, _, err := parseJSONMapping(r.Params.JSONMapping); err == nil {
-			for _, name := range fields {
-				add(name)
+		if entries, err := parseJSONMapping(r.Params.JSONMapping); err == nil {
+			for _, entry := range entries {
+				if !entry.literal {
+					add(entry.value)
+				}
 			}
 		}
 		addTemplate(r.Params.Template)
@@ -338,6 +378,11 @@ func (s *RuleSet) Validate() []ValidationIssue {
 		}
 		if !knownTransform(r.Transform) {
 			issues = append(issues, ValidationIssue{Path: path + ".transform", Message: fmt.Sprintf("未知转换类型：%s", r.Transform)})
+		}
+		if strings.TrimSpace(r.Params.JSONMapping) != "" {
+			if _, err := parseJSONMapping(r.Params.JSONMapping); err != nil {
+				issues = append(issues, ValidationIssue{Path: path + ".params.json_mapping", Message: err.Error()})
+			}
 		}
 	}
 	return issues

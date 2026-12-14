@@ -228,7 +228,7 @@ FieldGo 的持久化数据围绕三个概念组织：
 - v1 的 `{"app":"fieldgo","version":1,...}` 仍可读取。
 - 裸 JSON 数组（只含规则）仍可读取。
 - 旧的 `secondary` 字段会合并进 `params.concat_fields`。
-- 旧的 `params.json_mapping` 会转换为结构化的 `params.json_fields` + `params.json_keys`。
+- 旧的 `params.json_mapping` 仅在**每个值都是不重复的裸字段名**时转换为 `params.json_fields` + `params.json_keys`；带引号的字面量（如 `status="固定"`）和重复引用同一字段的映射会原样保留，避免丢失字面量或重复 key 的语义。
 - 旧数据布局会在启动时迁移：`settings.json` → `app.json`，`session.json` → `workspace.json` + 默认项目，`rules/` → `library/rules/`，旧文件归档到 `legacy/`。
 
 ## 运行

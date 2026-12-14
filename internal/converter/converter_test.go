@@ -182,6 +182,60 @@ func TestLegacyRuleSetMigrates(t *testing.T) {
 	}
 }
 
+func TestJSONMappingStructuredWhenSafe(t *testing.T) {
+	raw := []byte(`{"app":"fieldgo","version":1,"rules":[{"id":"j","target":"out","transform":"json","params":{"json_mapping":"order=订单号\nname=客户姓名"}}]}`)
+	set, err := ParseRuleSet(raw, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := set.Rules[0].Params
+	if p.JSONMapping != "" || len(p.JSONFields) != 2 || p.JSONKeys["订单号"] != "order" || p.JSONKeys["客户姓名"] != "name" {
+		t.Fatalf("params = %+v", p)
+	}
+	if len(set.SourceFields) != 2 || set.SourceFields[0] != "订单号" {
+		t.Fatalf("source fields = %v", set.SourceFields)
+	}
+}
+
+func TestJSONMappingLiteralStaysLegacy(t *testing.T) {
+	raw := []byte(`{"app":"fieldgo","version":1,"rules":[{"id":"j","target":"out","transform":"json","params":{"json_mapping":"literal=\"固定值\"\nname=客户姓名"}}]}`)
+	set, err := ParseRuleSet(raw, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := set.Rules[0].Params
+	if p.JSONMapping == "" || len(p.JSONFields) != 0 {
+		t.Fatalf("literal mapping was structured: %+v", p)
+	}
+	if len(set.SourceFields) != 1 || set.SourceFields[0] != "客户姓名" {
+		t.Fatalf("source fields = %v", set.SourceFields)
+	}
+	fields := []Field{{Name: "客户姓名", Column: 0}}
+	cell := Compile(fields, set.Rules).ConvertRow([]string{"林知远"})[0]
+	if cell.Err != "" {
+		t.Fatalf("cell error = %s", cell.Err)
+	}
+	if !strings.Contains(cell.Text, `"literal": "固定值"`) || !strings.Contains(cell.Text, `"name": "林知远"`) {
+		t.Fatalf("json = %s", cell.Text)
+	}
+}
+
+func TestJSONMappingRepeatedFieldStaysLegacy(t *testing.T) {
+	raw := []byte(`{"app":"fieldgo","version":1,"rules":[{"id":"j","target":"out","transform":"json","params":{"json_mapping":"a=name\nb=name"}}]}`)
+	set, err := ParseRuleSet(raw, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Rules[0].Params.JSONMapping == "" {
+		t.Fatalf("repeated field was structured: %+v", set.Rules[0].Params)
+	}
+	fields := []Field{{Name: "name", Column: 0}}
+	cell := Compile(fields, set.Rules).ConvertRow([]string{"Ada"})[0]
+	if cell.Err != "" || !strings.Contains(cell.Text, `"a": "Ada"`) || !strings.Contains(cell.Text, `"b": "Ada"`) {
+		t.Fatalf("json = %q err=%s", cell.Text, cell.Err)
+	}
+}
+
 func TestRuleSetValidationFindsDuplicateTargets(t *testing.T) {
 	set := RuleSet{Name: "x", Rules: []Rule{
 		{ID: "a", Target: "重复"},
