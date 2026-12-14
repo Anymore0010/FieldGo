@@ -1323,15 +1323,11 @@ func (a *App) ruleCardBody(m *RuleModel) {
 					OnChange(func() { a.sourceChanged(m) })
 			})
 		})
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Background(s.Palette.Surface),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Radius(6), s.Padding(3, 5, 3, 8)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text("转换规则").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.SelectNamed(m.transform, transformIDs, transformName).
 				Label("转换规则类型").
-				Style(s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 6),
-					s.FontSize(11), s.Radius(5), s.Background(s.Palette.Surface),
-					s.BorderWidth(1), s.BorderColor(s.Palette.Border)).
+				Style(inputStyle, s.Grow(1), s.MinWidth(90)).
 				OnChange(func() { a.transformChanged(m, fields) })
 		})
 		ui.Show(func() bool { return !m.isJSON() }, func() {
@@ -1454,13 +1450,8 @@ func (a *App) paramBlocks(m *RuleModel) {
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformMap) }, func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text("编辑方式").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-			ui.SelectNamed(m.mapMode, []string{"rows", "text"}, func(v string) string {
-				if v == "text" {
-					return "文本"
-				}
-				return "表格"
-			}).Label("值映射编辑方式").Style(inputStyle, s.Width(80)).
-				OnChange(func() { a.mapModeChanged(m) })
+			ui.Spacer()
+			modeTabs(m.mapMode, []modeTab{{"rows", "表格"}, {"text", "文本"}}, func() { a.mapModeChanged(m) })
 		})
 		ui.Show(func() bool { return m.mapMode.Get() == "rows" }, func() {
 			a.mapRowsEditor(m)
@@ -1623,24 +1614,30 @@ func (a *App) jsonModeChanged(m *RuleModel) {
 	a.cellsChanged()
 }
 
-func (a *App) jsonModeTabs(m *RuleModel) {
+type modeTab struct{ id, label string }
+
+func modeTabs(current *ui.Signal[string], tabs []modeTab, changed func()) {
 	ui.Row().Style(s.Padding(2), s.Gap(2), s.Radius(7), s.Background(s.Palette.SurfaceHover)).Children(func() {
-		for _, opt := range []struct{ id, label string }{{"rows", "表格"}, {"text", "文本"}} {
+		for _, opt := range tabs {
 			opt := opt
 			ui.Button(opt.label).Style(
 				s.Height(22), s.Padding(2, 8), s.BorderWidth(0), s.Radius(5),
 				s.FontSize(10.5), s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted),
 			).Style(s.Dynamic(func() s.Attr {
-				if m.jsonMode.Get() == opt.id {
+				if current.Get() == opt.id {
 					return s.Of(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
 				}
 				return s.Of()
 			})).OnClick(func() {
-				m.jsonMode.Set(opt.id)
-				a.jsonModeChanged(m)
+				current.Set(opt.id)
+				changed()
 			})
 		}
 	})
+}
+
+func (a *App) jsonModeTabs(m *RuleModel) {
+	modeTabs(m.jsonMode, []modeTab{{"rows", "表格"}, {"text", "文本"}}, func() { a.jsonModeChanged(m) })
 }
 
 // jsonFieldSelector chooses the JSON fields. New fields go to the end, so the
