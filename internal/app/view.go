@@ -176,9 +176,8 @@ func (a *App) View() {
 		OnFileDrop(a.ImportPaths).
 		Children(func() {
 			a.titlebar()
-			ui.Show(a.hasTable, a.toolbar)
 			ui.Show(a.hasTable, a.page, a.emptyState)
-			ui.Show(a.hasTable, a.tabScrollbar)
+			ui.Show(a.hasTable, a.tabBar)
 		})
 	a.dialogs()
 	// settings dialog is built with the others below
@@ -433,10 +432,10 @@ func (a *App) titleActions() {
 	})
 }
 
-func (a *App) toolbar() {
+func (a *App) tabBar() {
 	ui.Box().Style(
 		s.Width(s.Fill), s.Height(38), s.Background(s.Palette.Surface),
-		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
 	).OnPointer(func(e ui.PointerEvent) {
 		if e.Kind != ui.PointerPress || e.Button != 0 {
 			return
@@ -450,34 +449,15 @@ func (a *App) toolbar() {
 			a.tab.Set(idx)
 		}
 	}).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.ZIndex(1)).IgnoreInput(true).Children(func() {
-			a.tabLabel("源表", 0)
-			a.tabLabel("新表", 1)
-		})
-	})
-}
-
-// tabScrollbar is the draggable page indicator, kept at the bottom where a
-// horizontal scrollbar is expected.
-func (a *App) tabScrollbar() {
-	ui.DynamicOn(func() int { return int(a.vw.Get()) }, func(_ int) {
-		half := a.vw.Peek() / 2
-		thumbW := half - 8
-		if thumbW < 20 {
-			thumbW = 20
-		}
-		ui.Box().Style(
-			s.Width(s.Fill), s.Height(12), s.Position(s.Relative),
-			s.Background(s.Palette.Surface),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
-		).Children(func() {
-			ui.Box().Style(
-				s.Position(s.Absolute), s.Left(4), s.Right(4), s.Top(4), s.Height(4),
-				s.Radius(2), s.Background(s.Palette.SurfaceHover),
-			).IgnoreInput(true)
+		ui.DynamicOn(func() int { return int(a.vw.Get()) }, func(_ int) {
+			half := a.vw.Peek() / 2
+			thumbW := half - 8
+			if thumbW < 20 {
+				thumbW = 20
+			}
 			ui.Box().Label("页签滚动条").Style(
-				s.Position(s.Absolute), s.Left(4), s.Top(3),
-				s.Width(thumbW), s.Height(6), s.Radius(3),
+				s.Position(s.Absolute), s.Left(4), s.Top(4),
+				s.Width(thumbW), s.Height(30), s.Radius(9),
 				s.Background(s.Palette.Selection),
 			).Draggable(a.tabThumb, ui.DraggableOptions{
 				Axis:      s.Horizontal,
@@ -485,7 +465,16 @@ func (a *App) tabScrollbar() {
 				Rigid:     true,
 				Dragging:  a.draggingThumb,
 				Animation: ui.Smooth,
+				OnDragEnd: func(ui.Point) {
+					a.thumbDragged = true
+				},
 				OnSettle: func(at ui.Point) {
+					// OnSettle also runs for offsets set by the app (the page
+					// watcher). Only a real drag may switch tabs.
+					if !a.thumbDragged {
+						return
+					}
+					a.thumbDragged = false
 					idx := 0
 					if at.X >= half/2 {
 						idx = 1
@@ -497,12 +486,20 @@ func (a *App) tabScrollbar() {
 				},
 			})
 		})
+		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.ZIndex(1)).Children(func() {
+			a.tabLabel("源表", 0)
+			a.tabLabel("新表", 1)
+		})
 	})
 }
 
 func (a *App) tabLabel(label string, idx int) {
 	ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Text(label).Style(s.FontSize(13), s.NoWrap(true)).Style(s.Dynamic(func() s.Attr {
+		ui.Text(label).Label("页签"+label).OnClick(func() {
+			if a.tab.Peek() != idx {
+				a.tab.Set(idx)
+			}
+		}).Style(s.FontSize(13), s.NoWrap(true)).Style(s.Dynamic(func() s.Attr {
 			half := a.vw.Get() / 2
 			center := a.tabThumb.Get().X + (half-8)/2 + 4
 			active := (idx == 0 && center < half) || (idx == 1 && center >= half)
@@ -595,7 +592,7 @@ func (a *App) drawerReveal(fromLeft bool) {
 }
 
 func (a *App) pageHeight() float32 {
-	h := a.vh.Get() - 36 - 38 - 12
+	h := a.vh.Get() - 36 - 38
 	if h < 220 {
 		h = 220
 	}

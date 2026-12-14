@@ -14,11 +14,13 @@ import (
 
 func clickTab(t *testing.T, tt *ui.Tester, a *App, idx int) {
 	t.Helper()
-	x := a.vw.Peek() * 0.25
+	name := "页签源表"
 	if idx == 1 {
-		x = a.vw.Peek() * 0.75
+		name = "页签新表"
 	}
-	tt.ClickAt(ui.Point{X: x, Y: 55})
+	if err := tt.Click(name); err != nil {
+		t.Fatalf("click %s: %v", name, err)
+	}
 	tt.Frame()
 }
 
@@ -449,6 +451,8 @@ func TestDesktopLayouts(t *testing.T) {
 	for _, size := range [][2]float32{{1728, 936}, {1229, 655}, {1152, 612}} {
 		tt := ui.NewTester(a.View, size[0], size[1])
 		tt.Frame()
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
 		for _, name := range []string{"打开源表", "导出新表", "设置", "帮助", "关闭"} {
 			r, ok := tt.Find(name)
 			if !ok || r.X < -1 || r.X+r.W > size[0]+1 {
@@ -551,11 +555,11 @@ func TestTabsFillWidth(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
-	left, ok := tt.Find("源表")
+	left, ok := tt.Find("页签源表")
 	if !ok {
 		t.Fatal("源表 tab not found")
 	}
-	right, ok := tt.Find("新表")
+	right, ok := tt.Find("页签新表")
 	if !ok {
 		t.Fatal("新表 tab not found")
 	}
@@ -566,7 +570,7 @@ func TestTabsFillWidth(t *testing.T) {
 	if !ok || block.W < 680 {
 		t.Fatalf("tab block is not one tab wide: %v %v", block, ok)
 	}
-	if block.Y < 880 {
+	if block.Y+block.H < 890 {
 		t.Fatalf("tab block is not at the bottom: %v", block)
 	}
 }

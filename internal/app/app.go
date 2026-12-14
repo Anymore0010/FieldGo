@@ -77,6 +77,7 @@ type App struct {
 	draggingThumb  *ui.Signal[bool]
 	maximized      *ui.Signal[bool]
 	tabKeepScroll  bool
+	thumbDragged   bool
 	vw             *ui.Signal[float32]
 	vh             *ui.Signal[float32]
 	settingsPage   *ui.Signal[int]
