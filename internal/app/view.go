@@ -1556,9 +1556,9 @@ func (a *App) ruleGraphBody() {
 					s.Width(colW), s.Height(nodeH), s.Padding(0, 6), s.Radius(5),
 					s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
 				).Style(s.Dynamic(func() s.Attr { return nodeStyle(key, baseBorder) })).Draggable(off, ui.DraggableOptions{
-					Axis: s.Vertical,
+					Axis:   s.Vertical,
 					Bounds: &ui.Rect{X: 0, Y: -top, W: 0, H: boundsH},
-					Rigid: true,
+					Rigid:  true,
 				}).OnClick(func() {
 					a.toggleGraphNode(key)
 				}).Children(func() {
@@ -1569,7 +1569,8 @@ func (a *App) ruleGraphBody() {
 							}
 							return s.Of()
 						}))
-						ui.Box().Label("值预览 " + display).Style(
+						tipOpen := ui.NewSignal(false)
+						eye := ui.Box().Label("值预览 "+display).Style(
 							s.Width(14), s.Height(14), s.Align(s.Center), s.Justify(s.Center),
 							s.Cursor(s.CursorPointer),
 						).OnHover(func(in bool) {

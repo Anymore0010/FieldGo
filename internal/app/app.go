@@ -53,43 +53,43 @@ type App struct {
 	appearance    *ui.Signal[int]
 	tab           *ui.Signal[int]
 
-	seq           int64
-	sourcePaths   []string
-	sessionSample string
-	sessionMerge  string
-	savedRules    []converter.Rule
-	ruleID        string
-	ruleName      string
-	ruleBuiltin   bool
-	ready         bool
-	rulesDirty    bool
-	persistTimer  *time.Timer
-	persistMu     sync.Mutex
-	settingsTimer *time.Timer
-	settingsMu    sync.Mutex
-	settingsDirty bool
-	pageEl          ui.Element
-	pageSet         bool
-	pageInitPending bool
-	pageScroll      *ui.ScrollState
-	pageFrac        *ui.Signal[float32]
-	pageAnimating   bool
-	pageTarget      float32
-	tabThumb        *ui.Signal[ui.Point]
-	draggingThumb  *ui.Signal[bool]
-	maximized      *ui.Signal[bool]
-	tabKeepScroll  bool
-	thumbDragged   bool
-	ruleDragging   bool
+	seq               int64
+	sourcePaths       []string
+	sessionSample     string
+	sessionMerge      string
+	savedRules        []converter.Rule
+	ruleID            string
+	ruleName          string
+	ruleBuiltin       bool
+	ready             bool
+	rulesDirty        bool
+	persistTimer      *time.Timer
+	persistMu         sync.Mutex
+	settingsTimer     *time.Timer
+	settingsMu        sync.Mutex
+	settingsDirty     bool
+	pageEl            ui.Element
+	pageSet           bool
+	pageInitPending   bool
+	pageScroll        *ui.ScrollState
+	pageFrac          *ui.Signal[float32]
+	pageAnimating     bool
+	pageTarget        float32
+	tabThumb          *ui.Signal[ui.Point]
+	draggingThumb     *ui.Signal[bool]
+	maximized         *ui.Signal[bool]
+	tabKeepScroll     bool
+	thumbDragged      bool
+	ruleDragging      bool
 	jsonFieldDragging bool
-	vw             *ui.Signal[float32]
-	vh             *ui.Signal[float32]
-	settingsPage   *ui.Signal[int]
-	tool          *ui.Signal[string]
+	vw                *ui.Signal[float32]
+	vh                *ui.Signal[float32]
+	settingsPage      *ui.Signal[int]
+	tool              *ui.Signal[string]
 
-	ruleNameOpen  *ui.Signal[bool]
-	ruleNameValue *ui.Signal[string]
-	ruleNameMode  string
+	ruleNameOpen    *ui.Signal[bool]
+	ruleNameValue   *ui.Signal[string]
+	ruleNameMode    string
 	columnNameOpen  *ui.Signal[bool]
 	columnNameValue *ui.Signal[string]
 	columnNameRule  string
@@ -113,42 +113,42 @@ func New() *App {
 	_ = store.Migrate()
 	st := loadSettings()
 	a := &App{
-		table:         ui.NewSignal[*converter.Table](nil),
-		rules:         ui.NewSignalFunc([]*RuleModel{}, nil),
-		preview:       ui.NewSignal(&converter.Preview{}),
-		layout:        ui.NewSignal(1),
-		query:         ui.NewSignal(""),
-		newQuery:      ui.NewSignal(""),
-		activeSource:  ui.NewSignal(""),
-		activeRule:    ui.NewSignal(""),
-		collapsed:     ui.NewSignal(false),
-		busy:          ui.NewSignal(false),
-		dropOver:      ui.NewSignal(false),
-		aboutOpen:     ui.NewSignal(false),
-		shortcutsOpen: ui.NewSignal(false),
-		settingsOpen:  ui.NewSignal(false),
-		pageScroll:    ui.NewScrollState(),
-		pageFrac:      ui.NewSignal(float32(1)),
-		tabThumb:      ui.NewSignal(ui.Point{}),
-		draggingThumb: ui.NewSignal(false),
-		maximized:     ui.NewSignal(false),
-		settingsPage:  ui.NewSignal(0),
-		tool:          ui.NewSignal(store.ConvertTool),
-		ruleNameOpen:  ui.NewSignal(false),
-		ruleNameValue: ui.NewSignal(""),
+		table:           ui.NewSignal[*converter.Table](nil),
+		rules:           ui.NewSignalFunc([]*RuleModel{}, nil),
+		preview:         ui.NewSignal(&converter.Preview{}),
+		layout:          ui.NewSignal(1),
+		query:           ui.NewSignal(""),
+		newQuery:        ui.NewSignal(""),
+		activeSource:    ui.NewSignal(""),
+		activeRule:      ui.NewSignal(""),
+		collapsed:       ui.NewSignal(false),
+		busy:            ui.NewSignal(false),
+		dropOver:        ui.NewSignal(false),
+		aboutOpen:       ui.NewSignal(false),
+		shortcutsOpen:   ui.NewSignal(false),
+		settingsOpen:    ui.NewSignal(false),
+		pageScroll:      ui.NewScrollState(),
+		pageFrac:        ui.NewSignal(float32(1)),
+		tabThumb:        ui.NewSignal(ui.Point{}),
+		draggingThumb:   ui.NewSignal(false),
+		maximized:       ui.NewSignal(false),
+		settingsPage:    ui.NewSignal(0),
+		tool:            ui.NewSignal(store.ConvertTool),
+		ruleNameOpen:    ui.NewSignal(false),
+		ruleNameValue:   ui.NewSignal(""),
 		columnNameOpen:  ui.NewSignal(false),
 		ruleDeleteOpen:  ui.NewSignal(false),
 		ruleGraph:       ui.NewSignal(false),
 		graphSel:        ui.NewSignal(""),
 		graphOffsets:    map[string]*ui.Signal[ui.Point]{},
 		columnNameValue: ui.NewSignal(""),
-		vw:            ui.NewSignal(float32(0)),
-		vh:            ui.NewSignal(float32(0)),
-		zoomPercent:   ui.NewSignal(st.Zoom * 100),
-		zoomHover:     ui.NewSignal(false),
-		zoomPress:     ui.NewSignal(false),
-		appearance:    ui.NewSignal(appearanceIndex(st.Appearance)),
-		tab:           ui.NewSignal(1),
+		vw:              ui.NewSignal(float32(0)),
+		vh:              ui.NewSignal(float32(0)),
+		zoomPercent:     ui.NewSignal(st.Zoom * 100),
+		zoomHover:       ui.NewSignal(false),
+		zoomPress:       ui.NewSignal(false),
+		appearance:      ui.NewSignal(appearanceIndex(st.Appearance)),
+		tab:             ui.NewSignal(1),
 	}
 	return a
 }
