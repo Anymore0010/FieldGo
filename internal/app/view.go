@@ -762,6 +762,7 @@ func (a *App) newFieldRow(m *RuleModel) {
 		ui.Column().Style(s.Gap(0), s.Grow(1), s.MinWidth(0)).Children(func() {
 			ui.Text(func() string { return display }).Style(s.FontSize(12.5), s.SingleLine(true))
 			ui.Text(func() string {
+				a.layout.Get()
 				return fmt.Sprintf("第 %d 个输出 · %s", m.pos+1, newFieldTypeLabel(m))
 			}).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		})
@@ -1171,6 +1172,7 @@ func (a *App) ruleCard(m *RuleModel) {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("示例").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Width(28), s.NoWrap(true))
 			ui.Text(func() string {
+				a.layout.Get()
 				c := a.sampleAt(m.pos)
 				if c.Err != "" {
 					return "⚠ " + c.Err
@@ -1181,12 +1183,14 @@ func (a *App) ruleCard(m *RuleModel) {
 				}
 				return v
 			}).Style(s.FontSize(11), s.SingleLine(true), s.Grow(1)).Style(s.Dynamic(func() s.Attr {
+				a.layout.Get()
 				c := a.sampleAt(m.pos)
 				if c.Err != "" {
 					return s.Of(s.TextColor(s.Palette.Danger))
 				}
 				return s.Of(s.TextColor(s.Palette.TextMuted))
 			})).Tooltip(func() string {
+				a.layout.Get()
 				c := a.sampleAt(m.pos)
 				if c.Err != "" {
 					return c.Err

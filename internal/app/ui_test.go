@@ -832,6 +832,27 @@ func TestJSONFieldSelectionOrder(t *testing.T) {
 	if got := m.toConverter().Params.JSONFields; len(got) != 2 || got[0] != "客户姓名" {
 		t.Fatalf("saved field order = %v", got)
 	}
+	path := filepath.Join(t.TempDir(), "json-order.json")
+	if err := converter.SaveRuleSet(path, "json-order", a.snapshotRules()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := converter.LoadRuleSet(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range saved.Rules {
+		if r.ID != m.id {
+			continue
+		}
+		found = true
+		if !equalStrings(r.Params.JSONFields, m.jsonFields.Peek()) {
+			t.Fatalf("reloaded field order = %v", r.Params.JSONFields)
+		}
+	}
+	if !found {
+		t.Fatal("JSON rule missing after reload")
+	}
 }
 
 func TestDragJSONFieldReorder(t *testing.T) {
