@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -24,6 +25,7 @@ var (
 	iconMultiline     = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h9M3 8h6M3 11.5h4"/><path d="m10.5 11.5 2-2 1.5 1.5-2 2h-1.5z"/></svg>`))
 	iconGraph         = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="3" r="1.8"/><circle cx="3.2" cy="12.4" r="1.8"/><circle cx="12.8" cy="12.4" r="1.8"/><path d="m7 4.7-3 5.9M9 4.7l3 5.9M5 12.4h6"/></svg>`))
 	iconArrow         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 7 5 5-5 5"/></svg>`))
+	iconEye           = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 8s2.4-4.2 6.2-4.2S14.2 8 14.2 8s-2.4 4.2-6.2 4.2S1.8 8 1.8 8Z"/><circle cx="8" cy="8" r="1.8"/></svg>`))
 	iconBendUp        = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13V8a3 3 0 0 1 3-3h6"/><path d="m9.5 2 3 3-3 3"/></svg>`))
 	iconCheck         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="m8.3 12.3 2.5 2.4 4.9-5"/></svg>`))
 	iconSave          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4"/><path d="M8 20v-6h8v6"/></svg>`))
@@ -1231,10 +1233,14 @@ func (a *App) rulesPanel() {
 				}))
 			})
 			ui.Spacer()
-			ui.MenuButton("规则", a.ruleMenu).Disabled(a.busy).Style(panelActionStyle)
-			ui.Button("").Label("新增列").Style(panelActionStyle).Tooltip("新增一个空值输出列").OnClick(a.AddRule).Children(func() {
-				ui.Icon(iconPlus).Style(s.Width(13), s.Height(13))
-				ui.Text("新增列")
+			ui.Show(func() bool { return !a.ruleGraph.Get() }, func() {
+				ui.MenuButton("规则", a.ruleMenu).Disabled(a.busy).Style(panelActionStyle)
+				ui.Button("").Label("新增列").Style(panelActionStyle).Tooltip("新增一个空值输出列").OnClick(a.AddRule).Children(func() {
+					ui.Icon(iconPlus).Style(s.Width(13), s.Height(13))
+					ui.Text("新增列")
+				})
+			}, func() {
+				ui.Button("恢复默认布局").Style(panelActionStyle).Tooltip("恢复图谱各节点的默认位置").OnClick(a.ResetGraphLayout)
 			})
 		})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
@@ -1275,7 +1281,7 @@ func (a *App) rulesPanel() {
 
 func (a *App) ruleGraphPanel() {
 	ui.DynamicOn(func() string {
-		return fmt.Sprintf("%d|%s", int(a.rulesWidth()), a.ruleGraphKey())
+		return fmt.Sprintf("%d|%d|%s", int(a.rulesWidth()), int(a.pageHeight()), a.ruleGraphKey())
 	}, func(_ string) {
 		a.ruleGraphBody()
 	})
@@ -1298,6 +1304,53 @@ func (a *App) ruleGraphKey() string {
 
 type graphEdge struct{ from, to int }
 
+func (a *App) graphOffsetKey(leftKeys, rightKeys []string) string {
+	var b strings.Builder
+	for _, k := range leftKeys {
+		fmt.Fprintf(&b, "%.1f,", a.graphOffset(k).Get().Y)
+	}
+	for _, k := range rightKeys {
+		fmt.Fprintf(&b, "%.1f,", a.graphOffset(k).Get().Y)
+	}
+	return b.String()
+}
+
+func graphSVG(w, h float32, body string) string {
+	return fmt.Sprintf(`<svg width="%g" height="%g" viewBox="0 0 %g %g" fill="none" stroke-linecap="round">%s</svg>`, w, h, w, h, body)
+}
+
+func (a *App) graphSourcePreview(field string) string {
+	t := a.currentTable()
+	if len(t.Rows) == 0 {
+		return "预览：—"
+	}
+	for _, f := range t.Fields {
+		if f.Name != field {
+			continue
+		}
+		if f.Column < len(t.Rows[0]) {
+			v := strings.TrimSpace(t.Rows[0][f.Column])
+			if v == "" {
+				return "预览：—"
+			}
+			return "预览：" + v
+		}
+	}
+	return "预览：—"
+}
+
+func (a *App) graphOutputPreview(idx int) string {
+	c := a.sampleAt(idx)
+	if c.Err != "" {
+		return "预览：⚠ " + c.Err
+	}
+	v := c.Short()
+	if v == "" {
+		return "预览：—"
+	}
+	return "预览：" + v
+}
+
 func (a *App) ruleGraphBody() {
 	rules := a.snapshotRules()
 	if len(rules) == 0 {
@@ -1306,83 +1359,230 @@ func (a *App) ruleGraphBody() {
 		})
 		return
 	}
-	var fields []string
-	fieldIdx := map[string]int{}
-	var edges []graphEdge
 	targets := make([]string, len(rules))
+	rightKeys := make([]string, len(rules))
+	seen := map[string]bool{}
+	var fields []string
 	for ri, r := range rules {
 		targets[ri] = strings.TrimSpace(strings.ReplaceAll(r.Target, "\n", " "))
 		if targets[ri] == "" {
 			targets[ri] = "未命名"
 		}
+		id := r.ID
+		if id == "" {
+			id = fmt.Sprintf("row-%d", ri)
+		}
+		rightKeys[ri] = "R:" + id
 		for _, f := range converter.ReferencedFields([]converter.Rule{r}) {
-			idx, ok := fieldIdx[f]
-			if !ok {
-				idx = len(fields)
-				fieldIdx[f] = idx
+			if !seen[f] {
+				seen[f] = true
 				fields = append(fields, f)
 			}
-			edges = append(edges, graphEdge{from: idx, to: ri})
 		}
+	}
+	columnOrder := map[string]int{}
+	for _, f := range a.currentTable().Fields {
+		columnOrder[f.Name] = f.Column
+	}
+	sort.SliceStable(fields, func(i, j int) bool {
+		oi, oki := columnOrder[fields[i]]
+		oj, okj := columnOrder[fields[j]]
+		if oki && okj {
+			return oi < oj
+		}
+		if oki != okj {
+			return oki
+		}
+		return false
+	})
+	fieldIdx := map[string]int{}
+	for i, f := range fields {
+		fieldIdx[f] = i
+	}
+	var edges []graphEdge
+	for ri, r := range rules {
+		for _, f := range converter.ReferencedFields([]converter.Rule{r}) {
+			edges = append(edges, graphEdge{from: fieldIdx[f], to: ri})
+		}
+	}
+	leftKeys := make([]string, len(fields))
+	for i, f := range fields {
+		leftKeys[i] = "L:" + f
 	}
 	w := a.rulesWidth() - 20
 	if w < 240 {
 		w = 240
 	}
-	const rowH float32 = 28
-	const top float32 = 24
-	rows := len(rules)
-	if len(fields) > rows {
-		rows = len(fields)
+	const nodeH float32 = 24
+	const headerH float32 = 24
+	const minStep float32 = 30
+	avail := a.pageHeight() - 115
+	if avail < 140 {
+		avail = 140
 	}
-	h := top + float32(rows)*rowH + 12
-	if h < 80 {
-		h = 80
+	n := len(rules)
+	if len(fields) > n {
+		n = len(fields)
 	}
+	need := nodeH + float32(max(0, n-1))*minStep
+	areaH := avail
+	if areaH < need {
+		areaH = need
+	}
+	totalH := headerH + areaH + 10
 	colW := (w - 48) / 2
 	if colW < 76 {
 		colW = 76
 	}
-	var paths strings.Builder
-	x1, x2 := float32(colW), w-float32(colW)
-	for _, e := range edges {
-		y1 := top + float32(e.from)*rowH + rowH/2
-		y2 := top + float32(e.to)*rowH + rowH/2
-		c := (x2 - x1) * 0.45
-		fmt.Fprintf(&paths, `<path d="M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.55"/><circle cx="%.1f" cy="%.1f" r="2" fill="currentColor"/>`, x1, y1, x1+c, y1, x2-c, y2, x2, y2, x1, y1)
+	topFor := func(i, count int) float32 {
+		if count <= 1 {
+			return (areaH - nodeH) / 2
+		}
+		return float32(i) * (areaH - nodeH) / float32(count-1)
 	}
-	svg := ui.MustParseSVG([]byte(fmt.Sprintf(
-		`<svg width="%g" height="%g" viewBox="0 0 %g %g" fill="none" stroke-linecap="round">%s</svg>`,
-		w, h, w, h, paths.String(),
-	)))
+	nodeTop := func(i, count int) float32 { return headerH + topFor(i, count) }
+	x1, x2 := float32(colW), w-float32(colW)
+
+	relatedNode := func(sel, key string) bool {
+		if sel == "" || sel == key {
+			return false
+		}
+		for _, e := range edges {
+			if (leftKeys[e.from] == sel && rightKeys[e.to] == key) ||
+				(rightKeys[e.to] == sel && leftKeys[e.from] == key) {
+				return true
+			}
+		}
+		return false
+	}
+	relatedEdge := func(sel string, e graphEdge) bool {
+		return sel != "" && (leftKeys[e.from] == sel || rightKeys[e.to] == sel)
+	}
+	nodeStyle := func(key string, baseBorder s.Color) s.Attr {
+		sel := a.graphSel.Get()
+		if sel == "" {
+			return s.Of(s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(baseBorder), s.Opacity(1))
+		}
+		if sel == key {
+			return s.Of(s.Background(s.Palette.Selection), s.BorderWidth(1), s.BorderColor(s.Palette.Accent), s.Opacity(1))
+		}
+		if relatedNode(sel, key) {
+			ph := a.graphPhase()
+			return s.Of(
+				s.Background(s.Palette.Accent.Alpha(0.06+0.08*ph)),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.45+0.55*ph)),
+				s.Opacity(1),
+			)
+		}
+		return s.Of(s.Opacity(0.38))
+	}
+
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10), s.Overflow(s.Scroll)).Children(func() {
-		ui.Box().Style(s.Width(w), s.Height(h), s.Position(s.Relative)).Children(func() {
+		ui.Box().Style(s.Width(w), s.Height(totalH), s.Position(s.Relative)).Children(func() {
 			ui.Text("源表字段").Style(s.Position(s.Absolute), s.Left(0), s.Top(2), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 			ui.Text("新表字段").Style(s.Position(s.Absolute), s.Left(w-colW), s.Top(2), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-			ui.Icon(svg).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(h), s.TextColor(s.Palette.Accent))
+
+			lineY := func(e graphEdge) (float32, float32) {
+				y1 := nodeTop(e.from, len(fields)) + nodeH/2 + a.graphOffset(leftKeys[e.from]).Get().Y
+				y2 := nodeTop(e.to, len(rules)) + nodeH/2 + a.graphOffset(rightKeys[e.to]).Get().Y
+				return y1, y2
+			}
+			ui.DynamicOn(func() string {
+				return fmt.Sprintf("%g|%g|%s", w, totalH, a.graphOffsetKey(leftKeys, rightKeys))
+			}, func(_ string) {
+				var b strings.Builder
+				for _, e := range edges {
+					y1, y2 := lineY(e)
+					c := (x2 - x1) * 0.45
+					fmt.Fprintf(&b, `<path d="M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.42"/><circle cx="%.1f" cy="%.1f" r="2" fill="currentColor"/>`, x1, y1, x1+c, y1, x2-c, y2, x2, y2, x1, y1)
+				}
+				ui.Icon(ui.MustParseSVG([]byte(graphSVG(w, totalH, b.String())))).Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(totalH),
+				).Style(s.Dynamic(func() s.Attr {
+					if a.graphSel.Get() != "" {
+						return s.Of(s.TextColor(s.Palette.Border))
+					}
+					return s.Of(s.TextColor(s.Palette.Accent))
+				}))
+			})
+
+			ui.DynamicOn(func() string {
+				return fmt.Sprintf("%s|%s|%.4f", a.graphSel.Get(), a.graphOffsetKey(leftKeys, rightKeys), a.graphPhase())
+			}, func(_ string) {
+				sel := a.graphSel.Peek()
+				ph := a.graphPhase()
+				var b strings.Builder
+				if sel != "" {
+					for _, e := range edges {
+						if !relatedEdge(sel, e) {
+							continue
+						}
+						y1, y2 := lineY(e)
+						c := (x2 - x1) * 0.45
+						fmt.Fprintf(&b, `<path d="M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f" stroke="currentColor" stroke-width="2.1" stroke-dasharray="7 6" stroke-dashoffset="%.1f"/><circle cx="%.1f" cy="%.1f" r="2.3" fill="currentColor"/>`,
+							x1, y1, x1+c, y1, x2-c, y2, x2, y2, -ph*14, x1, y1)
+						mt := 1 - ph
+						bx := mt*mt*mt*x1 + 3*mt*mt*ph*(x1+c) + 3*mt*ph*ph*(x2-c) + ph*ph*ph*x2
+						by := mt*mt*mt*y1 + 3*mt*mt*ph*y1 + 3*mt*ph*ph*y2 + ph*ph*ph*y2
+						fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="2.4" fill="currentColor"/>`, bx, by)
+					}
+				}
+				ui.Icon(ui.MustParseSVG([]byte(graphSVG(w, totalH, b.String())))).Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(totalH),
+					s.TextColor(s.Palette.Accent),
+				)
+			})
+
 			if len(fields) == 0 {
-				ui.Text("当前规则没有引用源字段").Style(s.Position(s.Absolute), s.Left(colW+8), s.Top(top+8), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+				ui.Text("当前规则没有引用源字段").Style(s.Position(s.Absolute), s.Left(colW+8), s.Top(headerH+8), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+			}
+			makeNode := func(key, label, display string, colX, top float32, baseBorder s.Color, preview func() string, bold bool) {
+				off := a.graphOffset(key)
+				boundsH := totalH - nodeH
+				if boundsH < 0 {
+					boundsH = 0
+				}
+				ui.Box().Label(label).Tooltip(display).Style(
+					s.Position(s.Absolute), s.Left(colX), s.Top(top),
+					s.Width(colW), s.Height(nodeH), s.Padding(0, 6), s.Radius(5),
+					s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip),
+				).Style(s.Dynamic(func() s.Attr { return nodeStyle(key, baseBorder) })).Draggable(off, ui.DraggableOptions{
+					Axis: s.Vertical,
+					Bounds: &ui.Rect{X: 0, Y: -top, W: 0, H: boundsH},
+					Rigid: true,
+				}).OnClick(func() {
+					a.toggleGraphNode(key)
+				}).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4)).Children(func() {
+						ui.Text(display).Style(s.FontSize(10.5), s.SingleLine(true), s.Grow(1)).Style(s.Dynamic(func() s.Attr {
+							if bold {
+								return s.Of(s.FontWeight(s.Semibold))
+							}
+							return s.Of()
+						}))
+						ui.Box().Label("值预览 " + display).Style(
+							s.Width(14), s.Height(14), s.Align(s.Center), s.Justify(s.Center),
+							s.Cursor(s.CursorPointer),
+						).Tooltip(preview).Children(func() {
+							ui.Icon(iconEye).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
+						})
+					})
+				})
 			}
 			for i, f := range fields {
 				name := strings.ReplaceAll(f, "\n", " ")
-				ui.Box().Label("图谱源字段 "+name).Tooltip(f).Style(
-					s.Position(s.Absolute), s.Left(0), s.Top(top+float32(i)*rowH+2),
-					s.Width(colW), s.Height(22), s.Padding(0, 6), s.Radius(5),
-					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-					s.Align(s.Center), s.Overflow(s.Clip),
-				).Children(func() {
-					ui.Text(name).Style(s.FontSize(10.5), s.SingleLine(true))
-				})
+				f := f
+				i := i
+				makeNode(leftKeys[i], "图谱源字段 "+name, name, 0, nodeTop(i, len(fields)), s.Palette.Border, func() string {
+					return a.graphSourcePreview(f)
+				}, false)
 			}
 			for j, target := range targets {
-				ui.Box().Label("图谱输出列 "+target).Tooltip(rules[j].Target).Style(
-					s.Position(s.Absolute), s.Left(w-colW), s.Top(top+float32(j)*rowH+2),
-					s.Width(colW), s.Height(22), s.Padding(0, 6), s.Radius(5),
-					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Accent),
-					s.Align(s.Center), s.Overflow(s.Clip),
-				).Children(func() {
-					ui.Text(target).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.SingleLine(true))
-				})
+				j := j
+				target := target
+				makeNode(rightKeys[j], "图谱输出列 "+target, target, x2, nodeTop(j, len(rules)), s.Palette.Accent, func() string {
+					return a.graphOutputPreview(j)
+				}, true)
 			}
 		})
 	})

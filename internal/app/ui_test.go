@@ -1101,6 +1101,70 @@ func TestSaveAndRenameUserRule(t *testing.T) {
 	}
 }
 
+func TestRuleGraphInteraction(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	tt.Advance(80 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("规则图谱"); err != nil {
+		t.Fatalf("open graph: %v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+
+	if err := tt.Click("图谱源字段 订单号"); err != nil {
+		t.Fatalf("select graph node: %v", err)
+	}
+	tt.Frame()
+	if got := a.graphSel.Peek(); got != "L:订单号" {
+		t.Fatalf("selection = %q", got)
+	}
+	if a.graphFlow == nil {
+		t.Fatal("flow animation did not start")
+	}
+
+	if err := tt.Hover("值预览 订单号"); err != nil {
+		t.Fatalf("hover preview: %v", err)
+	}
+	tt.Frame()
+	if got := a.graphSourcePreview("订单号"); got != "预览：A-240703" {
+		t.Fatalf("source preview = %q", got)
+	}
+	if got := a.graphOutputPreview(0); got != "预览：A-240703" {
+		t.Fatalf("output preview = %q", got)
+	}
+
+	off := a.graphOffset("L:订单号")
+	node, ok := tt.Find("图谱源字段 订单号")
+	if !ok {
+		t.Fatal("source node missing")
+	}
+	tt.Drag(node.Center(), ui.Point{X: node.Center().X, Y: node.Center().Y + 50})
+	tt.Frame()
+	if off.Peek().Y == 0 {
+		t.Fatal("node drag did not move its offset")
+	}
+	if err := tt.Click("恢复默认布局"); err != nil {
+		t.Fatalf("reset layout: %v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if got := off.Peek().Y; got != 0 {
+		t.Fatalf("layout not restored: %v", got)
+	}
+
+	if err := tt.Click("图谱源字段 订单号"); err != nil {
+		t.Fatalf("deselect graph node: %v", err)
+	}
+	tt.Frame()
+	if a.graphSel.Peek() != "" || a.graphFlow != nil {
+		t.Fatalf("selection/flow not cleared: %q", a.graphSel.Peek())
+	}
+}
+
 func TestRuleGraphFlip(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
@@ -1122,6 +1186,18 @@ func TestRuleGraphFlip(t *testing.T) {
 	}
 	if _, ok := tt.Find("图谱输出列 订单号"); !ok {
 		t.Fatal("graph output node missing")
+	}
+	a1, _ := tt.Find("图谱源字段 订单号")
+	a2, _ := tt.Find("图谱源字段 客户姓名")
+	a3, _ := tt.Find("图谱源字段 联系电话")
+	if !(a1.Y < a2.Y && a2.Y < a3.Y) {
+		t.Fatalf("source nodes are not in column order: %v %v %v", a1, a2, a3)
+	}
+	b1, _ := tt.Find("图谱输出列 订单号")
+	b2, _ := tt.Find("图谱输出列 客户姓名")
+	b3, _ := tt.Find("图谱输出列 手机号")
+	if !(b1.Y < b2.Y && b2.Y < b3.Y) {
+		t.Fatalf("output nodes are not in column order: %v %v %v", b1, b2, b3)
 	}
 	if _, ok := tt.Find("拖动第 1 条规则"); ok {
 		t.Fatal("rule cards should be flipped away")

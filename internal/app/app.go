@@ -96,6 +96,9 @@ type App struct {
 	ruleDeleteOpen  *ui.Signal[bool]
 	ruleGraph       *ui.Signal[bool]
 	ruleFlip        *ui.Animated
+	graphSel        *ui.Signal[string]
+	graphFlow       *ui.Animated
+	graphOffsets    map[string]*ui.Signal[ui.Point]
 	ruleDeleteID    string
 	ruleDeleteName  string
 }
@@ -134,6 +137,8 @@ func New() *App {
 		columnNameOpen:  ui.NewSignal(false),
 		ruleDeleteOpen:  ui.NewSignal(false),
 		ruleGraph:       ui.NewSignal(false),
+		graphSel:        ui.NewSignal(""),
+		graphOffsets:    map[string]*ui.Signal[ui.Point]{},
 		columnNameValue: ui.NewSignal(""),
 		vw:            ui.NewSignal(float32(0)),
 		vh:            ui.NewSignal(float32(0)),
@@ -823,14 +828,61 @@ func (a *App) openColumnNameEditor(m *RuleModel) {
 func (a *App) ToggleRuleGraph() {
 	on := !a.ruleGraph.Peek()
 	a.ruleGraph.Set(on)
-	if a.ruleFlip == nil {
+	if !on {
+		a.graphSel.Set("")
+		a.stopGraphFlow()
+	}
+	if a.ruleFlip != nil {
+		target := float32(0)
+		if on {
+			target = 180
+		}
+		a.ruleFlip.Animate(target, ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseInOut})
+	}
+}
+
+func (a *App) ResetGraphLayout() {
+	for _, off := range a.graphOffsets {
+		off.Set(ui.Point{})
+	}
+}
+
+func (a *App) graphOffset(key string) *ui.Signal[ui.Point] {
+	if a.graphOffsets == nil {
+		a.graphOffsets = map[string]*ui.Signal[ui.Point]{}
+	}
+	off := a.graphOffsets[key]
+	if off == nil {
+		off = ui.NewSignal(ui.Point{})
+		a.graphOffsets[key] = off
+	}
+	return off
+}
+
+func (a *App) toggleGraphNode(key string) {
+	if a.graphSel.Peek() == key {
+		a.graphSel.Set("")
+		a.stopGraphFlow()
 		return
 	}
-	target := float32(0)
-	if on {
-		target = 180
+	a.graphSel.Set(key)
+	if a.graphFlow == nil {
+		a.graphFlow = ui.Loop(1400*time.Millisecond, ui.Linear)
 	}
-	a.ruleFlip.Animate(target, ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseInOut})
+}
+
+func (a *App) stopGraphFlow() {
+	if a.graphFlow != nil {
+		a.graphFlow.Stop()
+		a.graphFlow = nil
+	}
+}
+
+func (a *App) graphPhase() float32 {
+	if a.graphFlow == nil {
+		return 0
+	}
+	return a.graphFlow.Get()
 }
 
 func (a *App) RequestDeleteCurrentRule() {
