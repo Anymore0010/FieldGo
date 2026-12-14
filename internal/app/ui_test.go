@@ -401,6 +401,16 @@ func TestFieldContextMenusAndRuleCardOrder(t *testing.T) {
 	if got := a.rules.Peek()[1].source.Peek(); got != "" {
 		t.Fatalf("inserted rule source = %q", got)
 	}
+	if err := tt.RightClick("新表字段 " + target); err != nil {
+		t.Fatalf("new field context menu: %v", err)
+	}
+	if err := tt.ChooseMenuItem("在上方添加列"); err != nil {
+		t.Fatalf("insert above: %v", err)
+	}
+	tt.Frame()
+	if got := a.rules.Peek(); len(got) != count+3 || got[0].source.Peek() != "" {
+		t.Fatalf("insert above placed wrong: len=%d source=%q", len(got), got[0].source.Peek())
+	}
 
 	if _, ok := tt.Find("规则图谱"); !ok {
 		t.Fatal("rule graph button missing")
@@ -1118,6 +1128,47 @@ func TestDragJSONFieldReorder(t *testing.T) {
 	}
 	if lines := strings.Split(m.jsonKeyText.Peek(), "\n"); len(lines) == 0 || !strings.HasPrefix(lines[0], before[2]+"=") {
 		t.Fatalf("text mirror = %q", m.jsonKeyText.Peek())
+	}
+}
+
+func TestRuleTargetKeepsTypingWithCardDrag(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1800)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	before := a.rules.Peek()[0].target.Peek()
+	if err := tt.Click("输出列名"); err != nil {
+		t.Fatalf("focus target: %v", err)
+	}
+	tt.Frame()
+	tt.Type("X")
+	tt.Frame()
+	after := a.rules.Peek()[0].target.Peek()
+	if after == before || !strings.Contains(after, "X") {
+		t.Fatalf("target typing through card drag = %q (before %q)", after, before)
+	}
+	var jsonRule *RuleModel
+	for _, m := range a.rules.Peek() {
+		if m.isJSON() && len(m.jsonFields.Peek()) > 0 {
+			jsonRule = m
+			break
+		}
+	}
+	if jsonRule == nil {
+		t.Fatal("no json rule to type into")
+	}
+	field := jsonRule.jsonFields.Peek()[0]
+	if err := tt.Click("JSON key"); err != nil {
+		t.Fatalf("focus json key: %v", err)
+	}
+	tt.Frame()
+	tt.Type("X")
+	tt.Frame()
+	if got := jsonRule.jsonKeys[field]; !strings.Contains(got, "X") {
+		t.Fatalf("json key typing through row drag = %q", got)
 	}
 }
 
