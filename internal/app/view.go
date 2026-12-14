@@ -127,17 +127,30 @@ var (
 
 var (
 	transformIDs = []string{
-		string(converter.TransformNone), string(converter.TransformTrim), string(converter.TransformCollapse),
-		string(converter.TransformCase), string(converter.TransformDigits), string(converter.TransformNumber),
-		string(converter.TransformDate), string(converter.TransformMap), string(converter.TransformSplit),
-		string(converter.TransformCombine), string(converter.TransformTemplate), string(converter.TransformConstant),
-		string(converter.TransformCompare), string(converter.TransformJSON),
+		string(converter.TransformNone), string(converter.TransformConstant), string(converter.TransformMap),
+		string(converter.TransformSplit), string(converter.TransformCombine), string(converter.TransformTemplate),
+		string(converter.TransformCompare), string(converter.TransformJSON), string(converter.TransformTrim),
+		string(converter.TransformCollapse), string(converter.TransformCase), string(converter.TransformDate),
 	}
 	dateFormats   = []string{"YYYY-MM-DD", "YYYY/MM/DD", "YYYY年MM月DD日", "YYYY-MM-DD HH:mm", "YYYY-MM-DD HH:mm:ss"}
 	compareStyles = []string{"zh", "en", "10", "zhen"}
 )
 
 func transformName(v string) string { return converter.TransformLabel(converter.Transform(v)) }
+
+// transformOptions keeps an older rule's transform selectable even when the
+// UI no longer offers it.
+func transformOptions(current string) []string {
+	for _, id := range transformIDs {
+		if id == current {
+			return transformIDs
+		}
+	}
+	if current == "" {
+		return transformIDs
+	}
+	return append(append([]string{}, transformIDs...), current)
+}
 
 // View builds the window. It runs once; signals update the pieces that change.
 func (a *App) View() {
@@ -338,7 +351,7 @@ func (a *App) titlebar() {
 					ui.Show(func() bool { return size.Get().Width >= 760 }, func() {
 						ui.Text("FieldGo").Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.NoWrap(true))
 					})
-					ui.Icon(iconChevronDown).Style(s.Width(9), s.Height(9), s.TextColor(s.Palette.TextMuted))
+					ui.Icon(iconChevronDown).Style(s.Width(10), s.Height(10), s.TextColor(s.Palette.TextMuted))
 				})
 			})
 			ui.Show(func() bool { return size.Get().Width >= 420 }, func() {
@@ -1325,7 +1338,7 @@ func (a *App) ruleCardBody(m *RuleModel) {
 		})
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text("转换规则").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-			ui.SelectNamed(m.transform, transformIDs, transformName).
+			ui.SelectNamed(m.transform, transformOptions(m.transform.Peek()), transformName).
 				Label("转换规则类型").
 				Style(inputStyle, s.Grow(1), s.MinWidth(90)).
 				OnChange(func() { a.transformChanged(m, fields) })
@@ -1362,7 +1375,7 @@ func (a *App) ruleCardBody(m *RuleModel) {
 		a.paramBlocks(m)
 		ui.Box().Style(s.Padding(6, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text("示例").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Width(28), s.NoWrap(true))
+				ui.Text("预览").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Width(28), s.NoWrap(true)).Tooltip("随规则实时更新")
 				ui.Text(func() string {
 					a.layout.Get()
 					c := a.sampleAt(m.pos)
@@ -1654,8 +1667,7 @@ func (a *App) jsonFieldSelector(m *RuleModel, names []string) {
 				a.toggleJSONField(m, name)
 			})
 		}
-	}).Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 2), s.Gap(3),
-		s.Align(s.Center), s.Background(s.Transparent), s.BorderWidth(0), s.FontSize(11.5),
+	}).Style(inputStyle, s.Grow(1), s.MinWidth(90), s.Gap(4), s.Align(s.Center),
 		s.Overflow(s.Clip)).Children(func() {
 		ui.Text(func() string {
 			fields := m.jsonFields.Get()

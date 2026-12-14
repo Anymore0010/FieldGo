@@ -882,9 +882,8 @@ func TestExternalOpenButtonNeedsAFile(t *testing.T) {
 
 func TestTransformOptionsAreRegularized(t *testing.T) {
 	want := []string{
-		"原样输出", "去首尾空白", "压缩空白", "大小写转换", "仅保留数字",
-		"数值清洗", "日期格式化", "值映射", "拆分字段", "多列拼接",
-		"模板拼接", "固定值", "条件比较", "JSON 对象",
+		"原样输出", "固定值", "值映射", "拆分字段", "多列拼接", "模板拼接",
+		"条件比较", "JSON 对象", "去首尾空白", "压缩空白", "大小写转换", "日期格式化",
 	}
 	if len(transformIDs) != len(want) {
 		t.Fatalf("transform count = %d", len(transformIDs))
