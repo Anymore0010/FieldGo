@@ -117,13 +117,23 @@ type Rule struct {
 	Source    string    `json:"source,omitempty"`
 	Secondary string    `json:"secondary,omitempty"` // legacy combine: one appended field
 	Target    string    `json:"target"`
+	Type      ValueType `json:"type,omitempty"` // declared output type; the engine does not coerce
 	Transform Transform `json:"transform,omitempty"`
 	Params    Params    `json:"params,omitempty"`
 }
 
-// Clone copies a rule, including the slice inside Params.
+// Clone copies a rule, including the slices and map inside Params.
 func (r Rule) Clone() Rule {
 	r.Params.JSONFields = append([]string(nil), r.Params.JSONFields...)
+	r.Params.ConcatFields = append([]string(nil), r.Params.ConcatFields...)
+	r.Params.MapEntries = append([]MapEntry(nil), r.Params.MapEntries...)
+	if r.Params.JSONKeys != nil {
+		keys := make(map[string]string, len(r.Params.JSONKeys))
+		for k, v := range r.Params.JSONKeys {
+			keys[k] = v
+		}
+		r.Params.JSONKeys = keys
+	}
 	return r
 }
 

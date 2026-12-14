@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -65,6 +66,7 @@ func SaveRuleSet(path, name string, rules []Rule) error {
 // WriteRuleSet normalizes and writes a complete rule-set document. The file
 // name supplies the ID when the set has none.
 func WriteRuleSet(path string, set RuleSet) error {
+	set.UpdatedAt = time.Now()
 	normalizeRuleSet(&set, filepath.Base(path))
 	data, err := json.MarshalIndent(set, "", "  ")
 	if err != nil {
@@ -328,17 +330,32 @@ func ReferencedFields(rules []Rule) []string {
 		for _, name := range r.Params.ConcatFields {
 			add(name)
 		}
-		for _, name := range r.Params.JSONFields {
-			add(name)
-		}
-		for name := range r.Params.JSONKeys {
-			add(name)
-		}
-		if entries, err := parseJSONMapping(r.Params.JSONMapping); err == nil {
-			for _, entry := range entries {
-				if !entry.literal {
-					add(entry.value)
+		switch jsonConfigKind(r.Params) {
+		case "text":
+			if fields, err := parseJSONKeyText(r.Params.JSONKeyText); err == nil {
+				for _, name := range fields {
+					add(name)
 				}
+			}
+		case "mapping":
+			if entries, err := parseJSONMapping(r.Params.JSONMapping); err == nil {
+				for _, entry := range entries {
+					if !entry.literal {
+						add(entry.value)
+					}
+				}
+			}
+		default:
+			for _, name := range r.Params.JSONFields {
+				add(name)
+			}
+			keys := make([]string, 0, len(r.Params.JSONKeys))
+			for name := range r.Params.JSONKeys {
+				keys = append(keys, name)
+			}
+			sort.Strings(keys)
+			for _, name := range keys {
+				add(name)
 			}
 		}
 		addTemplate(r.Params.Template)
@@ -379,13 +396,73 @@ func (s *RuleSet) Validate() []ValidationIssue {
 		if !knownTransform(r.Transform) {
 			issues = append(issues, ValidationIssue{Path: path + ".transform", Message: fmt.Sprintf("未知转换类型：%s", r.Transform)})
 		}
-		if strings.TrimSpace(r.Params.JSONMapping) != "" {
+		switch jsonConfigKind(r.Params) {
+		case "text":
+			if _, err := parseJSONKeyText(r.Params.JSONKeyText); err != nil {
+				issues = append(issues, ValidationIssue{Path: path + ".params.json_key_text", Message: err.Error()})
+			}
+		case "mapping":
 			if _, err := parseJSONMapping(r.Params.JSONMapping); err != nil {
 				issues = append(issues, ValidationIssue{Path: path + ".params.json_mapping", Message: err.Error()})
 			}
 		}
+		if r.Type != "" && !knownValueType(r.Type) {
+			issues = append(issues, ValidationIssue{Path: path + ".type", Message: fmt.Sprintf("未知输出类型：%s", r.Type)})
+		}
 	}
 	return issues
+}
+
+// jsonConfigKind mirrors compileJSON's precedence: text mappings, then the
+// legacy key/value mapping, then JSONFields with JSONKeys.
+func jsonConfigKind(p Params) string {
+	text := strings.TrimSpace(p.JSONKeyText) != ""
+	if text && (p.JSONMode == "" || p.JSONMode == "text") {
+		return "text"
+	}
+	if strings.TrimSpace(p.JSONMapping) != "" {
+		return "mapping"
+	}
+	return "fields"
+}
+
+// parseJSONKeyText reads text-mode "source_field=output_key" lines.
+func parseJSONKeyText(text string) ([]string, error) {
+	var fields []string
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		var field string
+		switch {
+		case strings.ContainsRune(line, '\t'):
+			field, _, _ = strings.Cut(line, "\t")
+		case strings.ContainsRune(line, '='):
+			field, _, _ = strings.Cut(line, "=")
+		case strings.ContainsRune(line, ','):
+			field, _, _ = strings.Cut(line, ",")
+		default:
+			return nil, fmt.Errorf("JSON key 映射行缺少 = ：%s", line)
+		}
+		field = strings.TrimSpace(field)
+		if field == "" {
+			return nil, fmt.Errorf("JSON key 映射的源字段为空：%s", line)
+		}
+		fields = append(fields, field)
+	}
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("JSON key 映射为空")
+	}
+	return fields, nil
+}
+
+func knownValueType(t ValueType) bool {
+	switch t {
+	case TypeText, TypeInteger, TypeNumber, TypeDate, TypeBoolean:
+		return true
+	}
+	return false
 }
 
 func knownTransform(t Transform) bool {

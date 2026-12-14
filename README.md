@@ -187,6 +187,7 @@ FieldGo 的持久化数据围绕三个概念组织：
       "id": "r1",
       "source": "能力",
       "target": "能力分类",
+      "type": "text",
       "transform": "none"
     },
     {
@@ -210,7 +211,7 @@ FieldGo 的持久化数据围绕三个概念组织：
 - `id`：规则集稳定性标识，默认取文件名。
 - `name` / `description`：展示名与说明。
 - `created_at` / `updated_at`：创建与最后写入时间，自动维护。
-- `source_fields`：由规则实际引用推导出的源字段清单，用于兼容性检查。
+- `source_fields`：由规则实际引用推导出的源字段清单，写入文件供外部工具和审阅使用；应用自动套用规则时会实时重算引用字段，不依赖这个快照。
 - `rules`：有序规则列表，每条规则生成一个输出字段。
 
 规则对象：
@@ -218,16 +219,18 @@ FieldGo 的持久化数据围绕三个概念组织：
 - `id`：规则内唯一 ID，缺失或重复时自动补成 `r1`、`r2`……
 - `source`：源字段名，可为空（常量列）。
 - `target`：输出字段名。
+- `type`：可选的声明式输出类型（`text` / `integer` / `number` / `date` / `boolean`）；当前引擎不做类型强转，保留用于下游消费和规则审阅。
 - `transform`：转换类型，空值按 `none` 处理。
 - `params`：当前转换读取的参数。
 
-规则集提供 `Validate()`，检查空输出名、重复输出名、重复规则 ID 和未知转换类型；编辑器允许保存草稿，校验结果用于批处理执行前的兼容性判断。
+规则集提供 `Validate()`，检查空输出名、重复输出名、重复规则 ID、未知转换类型、未知声明类型，以及非法的 JSON key / value 映射；编辑器允许保存草稿，应用在自动套用规则前会执行这些检查并核对引用字段是否存在。
 
 ### 旧格式迁移
 
 - v1 的 `{"app":"fieldgo","version":1,...}` 仍可读取。
 - 裸 JSON 数组（只含规则）仍可读取。
 - 旧的 `secondary` 字段会合并进 `params.concat_fields`。
+- v1 规则里的 `type` 会原样保留为声明式输出类型。
 - 旧的 `params.json_mapping` 仅在**每个值都是不重复的裸字段名**时转换为 `params.json_fields` + `params.json_keys`；带引号的字面量（如 `status="固定"`）和重复引用同一字段的映射会原样保留，避免丢失字面量或重复 key 的语义。
 - 旧数据布局会在启动时迁移：`settings.json` → `app.json`，`session.json` → `workspace.json` + 默认项目，`rules/` → `library/rules/`，旧文件归档到 `legacy/`。
 

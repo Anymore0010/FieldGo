@@ -15,6 +15,7 @@ import (
 type RuleModel struct {
 	id  string
 	pos int
+	typ converter.ValueType
 
 	source    *ui.Signal[string]
 	concat    *ui.Signal[[]string]
@@ -57,6 +58,7 @@ func newRuleModel(a *App, r converter.Rule, fields []converter.Field) *RuleModel
 	}
 	m := &RuleModel{
 		id:           r.ID,
+		typ:          r.Type,
 		source:       ui.NewSignal(r.Source),
 		concat:       ui.NewSignalFunc(combineFieldsOf(r), equalStrings),
 		transform:    ui.NewSignal(string(r.Transform)),
@@ -182,6 +184,7 @@ func (m *RuleModel) toConverter() converter.Rule {
 		ID:        m.id,
 		Source:    m.source.Peek(),
 		Target:    m.target.Peek(),
+		Type:      m.typ,
 		Transform: converter.Transform(m.transform.Peek()),
 		Params: converter.Params{
 			CaseMode:     m.caseMode.Peek(),

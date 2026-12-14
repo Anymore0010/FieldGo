@@ -182,6 +182,67 @@ func TestLegacyRuleSetMigrates(t *testing.T) {
 	}
 }
 
+func TestRuleSetSaveAdvancesUpdatedAt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rules.json")
+	rules := []Rule{{ID: "r1", Target: "x", Type: TypeInteger, Transform: TransformConstant, Params: Params{Constant: "1"}}}
+	if err := SaveRuleSet(path, "时间戳", rules); err != nil {
+		t.Fatal(err)
+	}
+	first, err := LoadRuleSet(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if err := SaveRuleSet(path, "时间戳", rules); err != nil {
+		t.Fatal(err)
+	}
+	second, err := LoadRuleSet(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.UpdatedAt.After(first.UpdatedAt) {
+		t.Fatalf("updated_at did not advance: %v -> %v", first.UpdatedAt, second.UpdatedAt)
+	}
+	if !second.CreatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("created_at changed: %v -> %v", first.CreatedAt, second.CreatedAt)
+	}
+	if second.Rules[0].Type != TypeInteger {
+		t.Fatalf("declared type lost: %+v", second.Rules[0])
+	}
+}
+
+func TestReferencedFieldsTextModeAndStableOrder(t *testing.T) {
+	textRule := Rule{ID: "j", Target: "out", Transform: TransformJSON, Params: Params{
+		JSONMode:    "text",
+		JSONKeyText: "客户姓名=name\n订单号=order",
+	}}
+	got := ReferencedFields([]Rule{textRule})
+	if len(got) != 2 || got[0] != "客户姓名" || got[1] != "订单号" {
+		t.Fatalf("text refs = %v", got)
+	}
+	stableRule := Rule{ID: "s", Target: "out", Transform: TransformJSON, Params: Params{
+		JSONFields: []string{"first"},
+		JSONKeys:   map[string]string{"z": "Z", "a": "A", "first": "F"},
+	}}
+	got = ReferencedFields([]Rule{stableRule})
+	want := []string{"first", "a", "z"}
+	if !equalStringSlices(got, want) {
+		t.Fatalf("refs = %v, want %v", got, want)
+	}
+}
+
+func equalStringSlices(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestJSONMappingStructuredWhenSafe(t *testing.T) {
 	raw := []byte(`{"app":"fieldgo","version":1,"rules":[{"id":"j","target":"out","transform":"json","params":{"json_mapping":"order=订单号\nname=客户姓名"}}]}`)
 	set, err := ParseRuleSet(raw, "")
