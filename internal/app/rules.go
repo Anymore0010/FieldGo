@@ -47,6 +47,9 @@ type RuleModel struct {
 	targetEl   *ui.TextInputElement
 	card       ui.Element
 	cardSet    bool
+	shift      *ui.Animated
+	jsonEls    map[string]ui.Element
+	jsonShifts map[string]*ui.Animated
 
 	dragOver *ui.Signal[bool]
 	dragging *ui.Signal[bool]

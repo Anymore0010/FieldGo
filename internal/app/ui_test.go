@@ -95,7 +95,7 @@ func TestRuleMenuAndSettings(t *testing.T) {
 	if err := tt.Click("完成"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("新建空列"); err != nil {
+	if err := tt.Click("新增列"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -202,7 +202,7 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 	if len(headers) != 1 || headers[0] != target {
 		t.Fatalf("export header normalized: %q", headers)
 	}
-	if !tt.HasText("生成方式") {
+	if !tt.HasText("转换规则类型") {
 		t.Fatal("rule card did not mount")
 	}
 }
@@ -362,6 +362,62 @@ func TestPageScrollUpdatesTabThumbAndSurvivesResize(t *testing.T) {
 	}
 }
 
+func TestFieldContextMenusAndRuleCardOrder(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	count := len(a.rules.Peek())
+
+	if err := tt.RightClick("源表字段 订单号"); err != nil {
+		t.Fatalf("source context menu: %v", err)
+	}
+	if err := tt.ChooseMenuItem("以此字段新建列"); err != nil {
+		t.Fatalf("add from source: %v", err)
+	}
+	tt.Frame()
+	if got := len(a.rules.Peek()); got != count+1 {
+		t.Fatalf("rules after source add = %d, want %d", got, count+1)
+	}
+	added := a.rules.Peek()[count]
+	if added.source.Peek() != "订单号" {
+		t.Fatalf("new rule source = %q", added.source.Peek())
+	}
+
+	target := a.rules.Peek()[0].target.Peek()
+	if err := tt.RightClick("新表字段 " + target); err != nil {
+		t.Fatalf("new field context menu: %v", err)
+	}
+	if err := tt.ChooseMenuItem("在下方添加列"); err != nil {
+		t.Fatalf("insert below: %v", err)
+	}
+	tt.Frame()
+	if got := len(a.rules.Peek()); got != count+2 {
+		t.Fatalf("rules after insert = %d, want %d", got, count+2)
+	}
+	if got := a.rules.Peek()[1].source.Peek(); got != "" {
+		t.Fatalf("inserted rule source = %q", got)
+	}
+
+	if _, ok := tt.Find("规则图谱"); !ok {
+		t.Fatal("rule graph button missing")
+	}
+	source, ok := tt.Find("来源列")
+	if !ok {
+		t.Fatal("source selector missing")
+	}
+	transform, ok := tt.Find("转换规则类型")
+	if !ok {
+		t.Fatal("transform selector missing")
+	}
+	if source.Y >= transform.Y {
+		t.Fatalf("card order source=%v transform=%v", source, transform)
+	}
+}
+
 func TestFieldClickKeepsPageStill(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
@@ -372,7 +428,7 @@ func TestFieldClickKeepsPageStill(t *testing.T) {
 	if !ok {
 		t.Fatal("source panel missing")
 	}
-	if err := tt.Click("订单号"); err != nil {
+	if err := tt.Click("源表字段 订单号"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(500_000_000)
@@ -613,7 +669,7 @@ func TestRuleCardFitsNarrowWindow(t *testing.T) {
 	clickTab(t, tt, a, 1)
 	tt.Advance(600 * time.Millisecond)
 	tt.Frame()
-	for _, label := range []string{"生成方式", "来源列", "输出列名"} {
+	for _, label := range []string{"转换规则类型", "来源列", "输出列名"} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("%s missing", label)

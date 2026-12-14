@@ -865,15 +865,59 @@ func (a *App) LoadCustomerSample() {
 }
 
 func (a *App) AddRule() {
+	a.addRuleAt(len(a.rules.Peek()))
+}
+
+// AddRuleNear inserts an output column above or below the given rule.
+func (a *App) AddRuleNear(id string, above bool) {
+	idx := ruleIndex(a.rules.Peek(), id)
+	if idx < 0 {
+		idx = len(a.rules.Peek())
+	} else if !above {
+		idx++
+	}
+	a.addRuleAt(idx)
+}
+
+func (a *App) addRuleAt(idx int) {
 	t := a.currentTable()
-	name := a.uniqueOutputName("新字段")
-	r := converter.Rule{
+	models := a.rules.Peek()
+	if idx < 0 {
+		idx = 0
+	}
+	if idx > len(models) {
+		idx = len(models)
+	}
+	m := newRuleModel(a, converter.Rule{
 		ID:        a.nextID(),
 		Source:    "",
-		Target:    name,
+		Target:    a.uniqueOutputName("新字段"),
 		Transform: converter.TransformConstant,
+	}, t.Fields)
+	m.autoTarget = true
+	out := make([]*RuleModel, 0, len(models)+1)
+	out = append(out, models[:idx]...)
+	out = append(out, m)
+	out = append(out, models[idx:]...)
+	for i, model := range out {
+		model.pos = i
 	}
-	m := newRuleModel(a, r, t.Fields)
+	a.rules.Set(out)
+	a.activeRule.Set(m.id)
+	a.layoutChanged()
+	a.c.Post(func() { m.targetEl.Focus() })
+}
+
+// AddRuleFromField adds a column that reads name, as the source column's
+// quick-add action does.
+func (a *App) AddRuleFromField(name string) {
+	t := a.currentTable()
+	m := newRuleModel(a, converter.Rule{
+		ID:        a.nextID(),
+		Source:    name,
+		Target:    a.uniqueOutputName(name),
+		Transform: converter.TransformNone,
+	}, t.Fields)
 	m.autoTarget = true
 	models := append(append([]*RuleModel(nil), a.rules.Peek()...), m)
 	for i, model := range models {
@@ -882,13 +926,7 @@ func (a *App) AddRule() {
 	a.rules.Set(models)
 	a.activeRule.Set(m.id)
 	a.layoutChanged()
-	a.c.Post(func() {
-		if n := len(a.rules.Peek()); n > 0 {
-			if el := a.rules.Peek()[n-1].targetEl; el != nil {
-				el.Focus()
-			}
-		}
-	})
+	a.c.Post(func() { m.targetEl.Focus() })
 }
 
 func (a *App) uniqueOutputName(base string) string {
