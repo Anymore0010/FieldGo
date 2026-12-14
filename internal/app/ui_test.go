@@ -868,6 +868,25 @@ func TestDragJSONFieldReorder(t *testing.T) {
 	}
 }
 
+func TestJSONModeSwitchKeepsSelectionWhenTextBlank(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	m := a.rules.Peek()[len(a.rules.Peek())-1]
+	before := append([]string(nil), m.jsonFields.Peek()...)
+	m.jsonMode.Set("text")
+	m.jsonKeyText.Set("")
+	tt := ui.NewTester(a.View, 1400, 1800)
+	tt.Frame()
+	if err := tt.Click("表格"); err != nil {
+		t.Fatalf("rows tab: %v", err)
+	}
+	tt.Frame()
+	if !equalStrings(m.jsonFields.Peek(), before) {
+		t.Fatalf("blank text wiped selection: %v -> %v", before, m.jsonFields.Peek())
+	}
+}
+
 func TestZoomBubbleShowsOnHover(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()

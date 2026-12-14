@@ -1383,9 +1383,16 @@ func (a *App) jsonModeChanged(m *RuleModel) {
 		a.cellsChanged()
 		return
 	}
+	text := m.jsonKeyText.Get()
+	if strings.TrimSpace(text) == "" {
+		// A blank text mirror must not wipe the ordered selection when the
+		// user switches back to the rows tab.
+		a.cellsChanged()
+		return
+	}
 	var fields []string
 	keys := map[string]string{}
-	for _, line := range strings.Split(strings.ReplaceAll(m.jsonKeyText.Get(), "\r\n", "\n"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
