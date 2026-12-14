@@ -634,6 +634,17 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, newW, pageW, scro
 	return
 }
 
+// ruleCardInnerWidth is the card's content width, for rows nested in Show
+// branches that do not stretch with the card.
+func (a *App) ruleCardInnerWidth() float32 {
+	_, rulesW, _, _, _, _, _ := a.pageMetrics()
+	w := rulesW - 46
+	if w < 80 {
+		w = 80
+	}
+	return w
+}
+
 func pageMetricsFor(viewport float32) (rulesW, sideW, fieldsW, newW, pageW, scrollX float32) {
 	if viewport <= 0 {
 		viewport = 900
@@ -1303,13 +1314,12 @@ func (a *App) ruleCardBody(m *RuleModel) {
 			})
 		})
 		ui.Show(m.isJSON, func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Width(func() float32 { return a.ruleCardInnerWidth() }), s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text("JSON 缩进").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				ui.SelectNamed(m.jsonIndent, []string{"2", "4"}, func(v string) string {
 					return v + " 空格"
-				}).Label("JSON 缩进").Style(inputStyle, s.Width(88)).OnChange(func() { a.cellsChanged() })
-				ui.Spacer()
-				ui.Checkbox(m.parseJSON, "解析嵌套 JSON").Style(s.FontSize(11.5)).OnChange(func() { a.cellsChanged() })
+				}).Label("JSON 缩进选择").Style(inputStyle, s.Width(82), s.MinWidth(0)).OnChange(func() { a.cellsChanged() })
+				ui.Checkbox(m.parseJSON, "解析嵌套 JSON").Style(s.FontSize(11)).OnChange(func() { a.cellsChanged() })
 			})
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				ui.Text("新旧字段 key 映射").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
@@ -1638,8 +1648,10 @@ func (a *App) jsonFieldSelector(m *RuleModel, names []string) {
 
 func (a *App) jsonKeyRows(m *RuleModel) {
 	ui.Text("拖动左侧手柄调整字段顺序；JSON 会按这个顺序生成").Style(hintStyle)
-	ui.For(m.jsonFields, func(name string) string { return name }, func(name string) {
-		a.jsonFieldRow(m, name)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.For(m.jsonFields, func(name string) string { return name }, func(name string) {
+			a.jsonFieldRow(m, name)
+		})
 	})
 }
 
@@ -1652,7 +1664,7 @@ func (a *App) jsonFieldRow(m *RuleModel, name string) {
 	}
 	m.jsonShifts[name] = shift
 	var wrap ui.Element
-	wrap = ui.Box().Style(s.Position(s.Relative), s.Width(s.Fill)).Style(ui.LivePose(ui.AnimatedPose{Y: shift})).Children(func() {
+	wrap = ui.Box().Style(s.Position(s.Relative), s.Width(func() float32 { return a.ruleCardInnerWidth() })).Style(ui.LivePose(ui.AnimatedPose{Y: shift})).Children(func() {
 		a.jsonFieldRowBody(m, name, dragging)
 		ui.Show(dragging.Get, func() {
 			ui.Box().Style(
@@ -1673,7 +1685,7 @@ func (a *App) jsonFieldRowBody(m *RuleModel, name string, dragging *ui.Signal[bo
 	key := ui.NewSignal(cur)
 	over := ui.NewSignal(false)
 	var row ui.Element
-	row = ui.Row().Style(s.Gap(6), s.Align(s.Center)).Style(s.Dynamic(func() s.Attr {
+	row = ui.Row().Style(s.Width(s.Fill), s.AlignSelf(s.Stretch), s.Gap(4), s.Align(s.Center)).Style(s.Dynamic(func() s.Attr {
 		if dragging.Get() {
 			return s.Of(s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.16)}))
 		}
@@ -1711,33 +1723,36 @@ func (a *App) jsonFieldRowBody(m *RuleModel, name string, dragging *ui.Signal[bo
 	})
 	row.Children(func() {
 		ui.Box().Label("拖动 JSON 字段 "+name).Tooltip("拖动排序").Style(
-			s.Width(14), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
+			s.Width(12), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
 			s.Cursor(s.CursorGrab),
 		).Children(func() {
-			ui.Icon(iconGrip).Style(s.Width(10), s.Height(12), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(iconGrip).Style(s.Width(9), s.Height(12), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Box().Style(
-			s.Grow(1), s.MinWidth(50), s.Height(30), s.Padding(4, 8),
-			s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Background(s.Palette.SurfaceHover), s.Align(s.Center),
-		).Children(func() {
-			ui.Text(name).Style(
-				s.FontSize(11), s.TextColor(s.Palette.Text), s.SingleLine(true),
-			).Tooltip(name).Selectable()
+		ui.Show(func() bool { return a.rulesWidth() >= 260 }, func() {
+			ui.Box().Style(
+				s.Width(96), s.MinWidth(60), s.Height(30), s.Padding(4, 6),
+				s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+				s.Background(s.Palette.SurfaceHover), s.Align(s.Center),
+				s.Overflow(s.Clip),
+			).Children(func() {
+				ui.Text(name).Style(
+					s.FontSize(11), s.TextColor(s.Palette.Text), s.SingleLine(true),
+				).Tooltip(name).Selectable()
+			})
+			ui.Icon(iconArrow).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Icon(iconArrow).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 		ti := ui.TextInput(key)
 		ti.Label("JSON key")
 		ti.Placeholder(name)
-		ti.Style(inputStyle, s.Grow(1), s.MinWidth(50))
+		ti.Style(inputStyle, s.Grow(1), s.MinWidth(0))
 		ti.OnChange(func() {
 			m.jsonKeys[name] = strings.TrimSpace(key.Get())
 			a.cellsChanged()
 		})
-		ui.Button("").Label("删除 JSON 字段 " + name).Style(iconBtnStyle).Tooltip("从 JSON 中移除该字段").OnClick(func() {
+		ui.Button("").Label("删除 JSON 字段 " + name).Style(iconBtnStyle, s.Width(20), s.MinWidth(20)).Tooltip("从 JSON 中移除该字段").OnClick(func() {
 			a.toggleJSONField(m, name)
 		}).Children(func() {
-			ui.Icon(iconTrash).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(iconTrash).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }
