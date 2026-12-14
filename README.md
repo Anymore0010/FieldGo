@@ -72,7 +72,7 @@ rules/          用户保存的转换规则，每套一个 JSON 文件
 
 ```json
 {
-  "app": "fieldgo",
+  "app": "FieldGo",
   "version": 1,
   "name": "示例规则",
   "saved_at": "2026-12-13T16:00:00+08:00",

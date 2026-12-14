@@ -27,7 +27,7 @@ func SaveRuleSet(path, name string, rules []Rule) error {
 		name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	}
 	set := RuleSet{
-		App:     "fieldgo",
+		App:     "FieldGo",
 		Version: ruleSetVersion,
 		Name:    name,
 		SavedAt: time.Now(),
@@ -67,13 +67,13 @@ func ParseRuleSet(data []byte, fallbackName string) (*RuleSet, error) {
 		if err := json.Unmarshal(data, &rules); err != nil {
 			return nil, fmt.Errorf("规则文件不是有效的 JSON：%w", err)
 		}
-		return &RuleSet{App: "fieldgo", Version: ruleSetVersion, Name: fallbackName, Rules: rules}, nil
+		return &RuleSet{App: "FieldGo", Version: ruleSetVersion, Name: fallbackName, Rules: rules}, nil
 	}
 	var set RuleSet
 	if err := json.Unmarshal(data, &set); err != nil {
 		return nil, fmt.Errorf("规则文件不是有效的 JSON：%w", err)
 	}
-	if set.App != "" && set.App != "fieldgo" {
+	if set.App != "" && set.App != "FieldGo" {
 		return nil, fmt.Errorf("这不是FieldGo的规则文件")
 	}
 	if set.Version > ruleSetVersion {
