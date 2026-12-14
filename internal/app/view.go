@@ -794,7 +794,6 @@ func (a *App) newFieldsPanel() {
 				a.countBadge(func() int { return len(a.rules.Get()) })
 			})
 			ui.TextInput(a.newQuery).Placeholder("搜索字段").Label("搜索新表字段").Style(inputStyle)
-			ui.Text("点击字段，定位对应规则").Style(hintStyle)
 		})
 		ui.ScrollView().Style(s.Padding(8), s.Gap(1), s.Grow(1), s.MinHeight(0)).Children(func() {
 			a.newFieldList()
@@ -1063,7 +1062,6 @@ func (a *App) fieldsPanel() {
 				a.countBadge(func() int { return len(a.table.Get().Fields) })
 			})
 			ui.TextInput(a.query).Placeholder("搜索字段").Label("搜索字段").Style(inputStyle)
-			ui.Text("点击字段，高亮使用它的规则").Style(hintStyle)
 		})
 		ui.ScrollView().Style(s.Padding(8), s.Gap(1), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.DynamicOn(func() string {
