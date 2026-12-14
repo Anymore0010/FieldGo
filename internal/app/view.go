@@ -2324,34 +2324,42 @@ func (a *App) settingsData() {
 			ui.Text(dir).Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		}
 		ui.Text(fmt.Sprintf("我的规则 %d 套 · 内置规则 1 套", len(listUserRules()))).Style(mutedStyle)
-		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-			ui.Button("打开数据目录").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
-				if dir, err := dataDir(); err == nil {
-					_ = osMkdirAll(dir)
-					if err := mygo.Shell.OpenPath(dir); err != nil {
-						a.toastError("无法打开文件夹：" + err.Error())
-					}
+		ui.Text("工具").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+		a.settingsTool("数据目录", "app.json、workspace.json、projects/、runs/", "打开数据目录", func() {
+			if dir, err := dataDir(); err == nil {
+				_ = osMkdirAll(dir)
+				if err := mygo.Shell.OpenPath(dir); err != nil {
+					a.toastError("无法打开文件夹：" + err.Error())
 				}
-			})
-			ui.Button("打开规则文件夹").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
-				if dir, err := ruleDir(); err == nil {
-					_ = osMkdirAll(dir)
-					if err := mygo.Shell.OpenPath(dir); err != nil {
-						a.toastError("无法打开文件夹：" + err.Error())
-					}
-				}
-			})
-			ui.Button("数据说明").Style(s.Height(28), s.FontSize(11.5)).Menu(func(m *ui.Menu) {
-				m.Item("导入规则…").OnClick(a.ImportRules)
-				m.Item("导出当前规则…").OnClick(a.ExportRules)
-				m.Separator()
-				m.Item("规则保存在 library/rules/，每套一个文件").Disabled(true)
-			})
+			}
 		})
+		a.settingsTool("规则文件夹", "library/rules/，每套规则一个 JSON", "打开规则文件夹", func() {
+			if dir, err := ruleDir(); err == nil {
+				_ = osMkdirAll(dir)
+				if err := mygo.Shell.OpenPath(dir); err != nil {
+					a.toastError("无法打开文件夹：" + err.Error())
+				}
+			}
+		})
+		ui.Text("导入 / 导出规则可在「转换规则 → 规则」菜单中操作。").Style(mutedStyle)
 		ui.Divider()
 		ui.Text("文件结构").Style(s.FontSize(12), s.FontWeight(s.Semibold))
 		ui.Text("app.json         外观与界面缩放\nworkspace.json   当前项目与页签\nprojects/        批处理项目，每个项目一个 JSON\nlibrary/rules/   可复用的规则集\nruns/            导出运行记录").Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		ui.Text("导入的规则会保存为与自建规则相同的用户规则，可重命名、编辑、导出；内置预设不会被覆盖。").Style(mutedStyle)
+	})
+}
+
+func (a *App) settingsTool(title, desc, action string, run func()) {
+	ui.Row().Style(
+		s.Width(s.Fill), s.Padding(10, 12), s.Gap(12), s.Align(s.Center),
+		s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Radius(7),
+	).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold))
+			ui.Text(desc).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		})
+		ui.Button(action).Style(s.Height(28), s.FontSize(11.5)).OnClick(run)
 	})
 }
 

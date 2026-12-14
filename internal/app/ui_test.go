@@ -1003,13 +1003,27 @@ func TestSettingsDataPage(t *testing.T) {
 	}
 	a.settingsPage.Set(2)
 	tt.Frame()
-	for _, want := range []string{"数据目录", "library/rules/", "app.json", "全链路表格转换", "打开规则文件夹"} {
+	for _, want := range []string{"数据目录", "library/rules/", "app.json", "全链路表格转换", "工具", "打开数据目录", "打开规则文件夹"} {
 		if !tt.HasText(want) {
 			t.Errorf("data page lacks %q: %v", want, tt.Texts())
 		}
 	}
+	if tt.HasText("数据说明") {
+		t.Errorf("data help button should be gone")
+	}
 	if tt.HasText("规则与数据") {
 		t.Errorf("old settings section should be gone")
+	}
+	openData, ok := tt.Find("打开数据目录")
+	if !ok {
+		t.Fatal("data directory button missing")
+	}
+	openRules, ok := tt.Find("打开规则文件夹")
+	if !ok {
+		t.Fatal("rule directory button missing")
+	}
+	if openData.Y >= openRules.Y {
+		t.Fatalf("directory tools should stack: data=%v rules=%v", openData, openRules)
 	}
 }
 
