@@ -586,10 +586,24 @@ func (a *App) persistNow() {
 	}
 }
 
-// rulesCompatible reports whether every rule can read the table's headers.
+// rulesCompatible reports whether a stored rule set is valid and every field
+// it references exists in the table.
 func rulesCompatible(fields []converter.Field, rules []converter.Rule) bool {
 	if len(rules) == 0 {
 		return false
+	}
+	set := converter.RuleSet{Name: "当前规则", Rules: rules}
+	if len(set.Validate()) > 0 {
+		return false
+	}
+	present := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		present[f.Name] = true
+	}
+	for _, name := range converter.ReferencedFields(rules) {
+		if !present[name] {
+			return false
+		}
 	}
 	p := converter.Compile(fields, rules).Preview(nil, 0)
 	return len(p.RuleErrors) == 0
