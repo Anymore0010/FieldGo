@@ -1668,33 +1668,49 @@ func (a *App) jsonModeTabs(m *RuleModel) {
 // jsonFieldSelector chooses the JSON fields. New fields go to the end, so the
 // selection order is the order compileJSON writes.
 func (a *App) jsonFieldSelector(m *RuleModel, names []string) {
-	ui.Button("").Label("组合列").Menu(func(menu *ui.Menu) {
-		if len(names) == 0 {
-			menu.Item("没有可组合的字段").Disabled(true)
+	pick := ui.NewSignalFunc(append([]string(nil), m.jsonFields.Peek()...), equalStrings)
+	ui.WatchFunc(m.jsonFields.Get, func(v, _ []string) {
+		if equalStrings(pick.Peek(), v) {
 			return
 		}
-		for _, name := range names {
-			name := name
-			menu.Item(name).Checked(fieldIndex(m.jsonFields.Peek(), name) >= 0).OnClick(func() {
-				a.toggleJSONField(m, name)
-			})
+		pick.Set(append([]string(nil), v...))
+	}, equalStrings)
+	ui.MultiSelect(pick, names).Label("组合列").Placeholder("选择要组合的列").
+		Style(inputStyle, s.Grow(1), s.MinWidth(90)).
+		OnChange(func() {
+			prev := m.jsonFields.Peek()
+			next := mergeSelectionOrder(prev, pick.Peek())
+			pick.Set(next)
+			if equalStrings(prev, next) {
+				return
+			}
+			m.jsonFields.Set(next)
+			a.syncJSONKeyText(m)
+			a.cellsChanged()
+		})
+}
+
+// mergeSelectionOrder keeps the order fields were first chosen in, and adds
+// newly chosen ones in the order MultiSelect reports them.
+func mergeSelectionOrder(prev, next []string) []string {
+	remaining := make(map[string]bool, len(next))
+	for _, f := range next {
+		remaining[f] = true
+	}
+	out := make([]string, 0, len(next))
+	for _, f := range prev {
+		if remaining[f] {
+			out = append(out, f)
+			delete(remaining, f)
 		}
-	}).Style(inputStyle, s.Grow(1), s.MinWidth(90), s.Gap(4), s.Align(s.Center),
-		s.Overflow(s.Clip)).Children(func() {
-		ui.Text(func() string {
-			fields := m.jsonFields.Get()
-			if len(fields) == 0 {
-				return "选择要组合的列"
-			}
-			return strings.Join(fields, "、")
-		}).Style(s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
-			if len(m.jsonFields.Get()) == 0 {
-				return s.Of(s.TextColor(s.Palette.TextMuted))
-			}
-			return s.Of()
-		}))
-		ui.Icon(iconChevronDown).Style(s.Width(10), s.Height(10), s.TextColor(s.Palette.TextMuted))
-	})
+	}
+	for _, f := range next {
+		if remaining[f] {
+			out = append(out, f)
+			delete(remaining, f)
+		}
+	}
+	return out
 }
 
 func (a *App) jsonKeyRows(m *RuleModel) {

@@ -1115,11 +1115,11 @@ func TestJSONFieldSelectionOrder(t *testing.T) {
 	m.jsonKeys = map[string]string{}
 	tt := ui.NewTester(a.View, 1400, 1800)
 	tt.Frame()
+	if err := tt.Click("组合列"); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"客户姓名", "订单号"} {
-		if err := tt.Click("组合列"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tt.ChooseMenuItem(name); err != nil {
+		if err := tt.Click(name); err != nil {
 			t.Fatalf("choose %q: %v", name, err)
 		}
 		tt.Frame()
