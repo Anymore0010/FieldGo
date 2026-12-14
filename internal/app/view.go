@@ -160,6 +160,8 @@ func transformOptions(current string) []string {
 func (a *App) View() {
 	a.c = ui.Current()
 	a.ruleFlip = ui.NewAnimated(0, ui.Smooth)
+	a.ruleFrontAlpha = ui.NewAnimated(1, ui.Smooth)
+	a.ruleBackAlpha = ui.NewAnimated(0, ui.Smooth)
 	a.c.SetZoom(float32(a.zoomPercent.Peek() / 100))
 	a.collapseAlpha = ui.AnimateTo(func() float32 {
 		if a.collapsed.Get() {
@@ -1244,36 +1246,39 @@ func (a *App) rulesPanel() {
 			})
 		})
 		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
-			ui.Show(func() bool { return a.ruleFlip.Get() < 90 }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).Style(ui.LivePose(func() s.Transform {
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).
+				Style(ui.LiveOpacity(a.ruleFrontAlpha)).
+				IgnoreInput(func() bool { return a.ruleGraph.Get() }).
+				Style(ui.LivePose(func() s.Transform {
 					return s.Transform{
 						RotateY: a.ruleFlip.Get(), Perspective: 1000,
 						OriginX: s.Frac(0.5), OriginY: s.Frac(0.5),
 					}
 				})).Children(func() {
-					ui.ScrollView().Style(s.Padding(10), s.Gap(10), s.Grow(1), s.MinHeight(0)).Children(func() {
-						ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
-							a.ruleCard(m)
-						})
-						ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
-							ui.Box().Style(s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-								ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-									ui.Text("还没有转换规则").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
-									ui.Text("点右上角「新增列」，再从源字段中选择数据").Style(hintStyle)
-								})
+				ui.ScrollView().Style(s.Padding(10), s.Gap(10), s.Grow(1), s.MinHeight(0)).Children(func() {
+					ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
+						a.ruleCard(m)
+					})
+					ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
+						ui.Box().Style(s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+								ui.Text("还没有转换规则").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+								ui.Text("点右上角「新增列」，再从源字段中选择数据").Style(hintStyle)
 							})
 						})
 					})
 				})
-			}, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).Style(ui.LivePose(func() s.Transform {
+			})
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).
+				Style(ui.LiveOpacity(a.ruleBackAlpha)).
+				IgnoreInput(func() bool { return !a.ruleGraph.Get() }).
+				Style(ui.LivePose(func() s.Transform {
 					return s.Transform{
 						RotateY: a.ruleFlip.Get() - 180, Perspective: 1000,
 						OriginX: s.Frac(0.5), OriginY: s.Frac(0.5),
 					}
 				})).Children(func() {
-					a.ruleGraphPanel()
-				})
+				a.ruleGraphPanel()
 			})
 		})
 	})
@@ -1322,7 +1327,7 @@ func graphSVG(w, h float32, body string) string {
 func (a *App) graphSourcePreview(field string) string {
 	t := a.currentTable()
 	if len(t.Rows) == 0 {
-		return "预览：—"
+		return "—"
 	}
 	for _, f := range t.Fields {
 		if f.Name != field {
@@ -1331,24 +1336,24 @@ func (a *App) graphSourcePreview(field string) string {
 		if f.Column < len(t.Rows[0]) {
 			v := strings.TrimSpace(t.Rows[0][f.Column])
 			if v == "" {
-				return "预览：—"
+				return "—"
 			}
-			return "预览：" + v
+			return v
 		}
 	}
-	return "预览：—"
+	return "—"
 }
 
 func (a *App) graphOutputPreview(idx int) string {
 	c := a.sampleAt(idx)
 	if c.Err != "" {
-		return "预览：⚠ " + c.Err
+		return "⚠ " + c.Err
 	}
 	v := c.Short()
 	if v == "" {
-		return "预览：—"
+		return "—"
 	}
-	return "预览：" + v
+	return v
 }
 
 func (a *App) ruleGraphBody() {
@@ -1479,6 +1484,10 @@ func (a *App) ruleGraphBody() {
 
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10), s.Overflow(s.Scroll)).Children(func() {
 		ui.Box().Style(s.Width(w), s.Height(totalH), s.Position(s.Relative)).Children(func() {
+			ui.Box().Label("规则图谱空白").Style(
+				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(totalH),
+				s.Background(s.Transparent),
+			).OnClick(func() { a.clearGraphSelection() })
 			ui.Text("源表字段").Style(s.Position(s.Absolute), s.Left(0), s.Top(2), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 			ui.Text("新表字段").Style(s.Position(s.Absolute), s.Left(w-colW), s.Top(2), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 

@@ -1130,10 +1130,10 @@ func TestRuleGraphInteraction(t *testing.T) {
 		t.Fatalf("hover preview: %v", err)
 	}
 	tt.Frame()
-	if got := a.graphSourcePreview("订单号"); got != "预览：A-240703" {
+	if got := a.graphSourcePreview("订单号"); got != "A-240703" {
 		t.Fatalf("source preview = %q", got)
 	}
-	if got := a.graphOutputPreview(0); got != "预览：A-240703" {
+	if got := a.graphOutputPreview(0); got != "A-240703" {
 		t.Fatalf("output preview = %q", got)
 	}
 
@@ -1156,9 +1156,11 @@ func TestRuleGraphInteraction(t *testing.T) {
 		t.Fatalf("layout not restored: %v", got)
 	}
 
-	if err := tt.Click("图谱源字段 订单号"); err != nil {
-		t.Fatalf("deselect graph node: %v", err)
+	blank, ok := tt.Find("规则图谱空白")
+	if !ok {
+		t.Fatal("graph background missing")
 	}
+	tt.ClickAt(ui.Point{X: blank.Center().X, Y: blank.Y + 10})
 	tt.Frame()
 	if a.graphSel.Peek() != "" || a.graphFlow != nil {
 		t.Fatalf("selection/flow not cleared: %q", a.graphSel.Peek())
@@ -1198,9 +1200,6 @@ func TestRuleGraphFlip(t *testing.T) {
 	b3, _ := tt.Find("图谱输出列 手机号")
 	if !(b1.Y < b2.Y && b2.Y < b3.Y) {
 		t.Fatalf("output nodes are not in column order: %v %v %v", b1, b2, b3)
-	}
-	if _, ok := tt.Find("拖动第 1 条规则"); ok {
-		t.Fatal("rule cards should be flipped away")
 	}
 	if err := tt.Click("规则图谱"); err != nil {
 		t.Fatalf("close graph: %v", err)

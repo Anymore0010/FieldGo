@@ -96,6 +96,8 @@ type App struct {
 	ruleDeleteOpen  *ui.Signal[bool]
 	ruleGraph       *ui.Signal[bool]
 	ruleFlip        *ui.Animated
+	ruleFrontAlpha  *ui.Animated
+	ruleBackAlpha   *ui.Animated
 	graphSel        *ui.Signal[string]
 	graphFlow       *ui.Animated
 	graphOffsets    map[string]*ui.Signal[ui.Point]
@@ -832,13 +834,29 @@ func (a *App) ToggleRuleGraph() {
 		a.graphSel.Set("")
 		a.stopGraphFlow()
 	}
-	if a.ruleFlip != nil {
-		target := float32(0)
-		if on {
-			target = 180
-		}
-		a.ruleFlip.Animate(target, ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseInOut})
+	if a.ruleFlip == nil {
+		return
 	}
+	target := float32(0)
+	if on {
+		target = 180
+	}
+	a.ruleFlip.Animate(target, ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseInOut})
+	swap := ui.Animation{Duration: time.Millisecond, Delay: 140 * time.Millisecond}
+	if a.ruleFrontAlpha != nil {
+		if on {
+			a.ruleFrontAlpha.Animate(0, swap)
+			a.ruleBackAlpha.Animate(1, swap)
+		} else {
+			a.ruleFrontAlpha.Animate(1, swap)
+			a.ruleBackAlpha.Animate(0, swap)
+		}
+	}
+}
+
+func (a *App) clearGraphSelection() {
+	a.graphSel.Set("")
+	a.stopGraphFlow()
 }
 
 func (a *App) ResetGraphLayout() {
