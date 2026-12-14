@@ -1065,6 +1065,99 @@ func TestDragJSONFieldReorder(t *testing.T) {
 	}
 }
 
+func TestRuleDragReordersLive(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	models := a.rules.Peek()
+	if len(models) < 3 {
+		t.Fatalf("rules = %d", len(models))
+	}
+	thirdID := models[2].id
+	src, ok := tt.Find("拖动第 3 条规则")
+	if !ok {
+		t.Fatal("third rule grip missing")
+	}
+	dst, ok := tt.Find("拖动第 1 条规则")
+	if !ok {
+		t.Fatal("first rule grip missing")
+	}
+	tt.PressButton(src.Center(), 0, 1)
+	tt.MoveTo(ui.Point{X: src.Center().X + 4, Y: src.Center().Y + 4})
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: dst.Center().X, Y: dst.Y + 2})
+	tt.Frame()
+	if !a.ruleDragging {
+		t.Fatal("rule drag did not start")
+	}
+	if got := a.rules.Peek(); got[0].id != thirdID {
+		t.Fatalf("rule order did not change live: %v", got[0].id)
+	}
+	if !a.rules.Peek()[0].dragging.Peek() {
+		t.Fatal("dragged card is not marked as dragging")
+	}
+	lab1, ok1 := tt.Find("拖动第 1 条规则")
+	lab2, ok2 := tt.Find("拖动第 2 条规则")
+	if !ok1 || !ok2 || lab1.Y >= lab2.Y {
+		t.Fatalf("cards did not make way live: 1 at %v, 2 at %v", lab1, lab2)
+	}
+	tt.ReleaseButton(ui.Point{X: dst.Center().X, Y: dst.Y + 2}, 0)
+	tt.Frame()
+	if a.ruleDragging {
+		t.Fatal("rule drag did not finish")
+	}
+	if got := a.snapshotRules()[0].ID; got != thirdID {
+		t.Fatalf("order after release = %v", got)
+	}
+}
+
+func TestJSONFieldDragReordersLive(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	m := a.rules.Peek()[len(a.rules.Peek())-1]
+	before := append([]string(nil), m.jsonFields.Peek()...)
+	if len(before) < 3 {
+		t.Fatalf("json fields = %v", before)
+	}
+	tt := ui.NewTester(a.View, 1400, 1800)
+	tt.Frame()
+	src, ok := tt.Find("拖动 JSON 字段 " + before[2])
+	if !ok {
+		t.Fatal("third field grip missing")
+	}
+	dst, ok := tt.Find("拖动 JSON 字段 " + before[0])
+	if !ok {
+		t.Fatal("first field grip missing")
+	}
+	tt.PressButton(src.Center(), 0, 1)
+	tt.MoveTo(ui.Point{X: src.Center().X + 3, Y: src.Center().Y + 3})
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: dst.Center().X, Y: dst.Y + 2})
+	tt.Frame()
+	if !a.jsonFieldDragging {
+		t.Fatal("json field drag did not start")
+	}
+	if got := m.jsonFields.Peek(); got[0] != before[2] {
+		t.Fatalf("json order did not change live: %v", got)
+	}
+	moved, ok1 := tt.Find("拖动 JSON 字段 " + before[2])
+	shifted, ok2 := tt.Find("拖动 JSON 字段 " + before[0])
+	if !ok1 || !ok2 || moved.Y >= shifted.Y {
+		t.Fatalf("json rows did not make way live: moved at %v, shifted at %v", moved, shifted)
+	}
+	tt.ReleaseButton(ui.Point{X: dst.Center().X, Y: dst.Y + 2}, 0)
+	tt.Frame()
+	if a.jsonFieldDragging {
+		t.Fatal("json field drag did not finish")
+	}
+	if lines := strings.Split(m.jsonKeyText.Peek(), "\n"); len(lines) == 0 || !strings.HasPrefix(lines[0], before[2]+"=") {
+		t.Fatalf("text mirror after drag = %q", m.jsonKeyText.Peek())
+	}
+}
+
 func TestJSONModeSwitchKeepsSelectionWhenTextBlank(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()

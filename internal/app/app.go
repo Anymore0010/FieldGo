@@ -78,6 +78,8 @@ type App struct {
 	maximized      *ui.Signal[bool]
 	tabKeepScroll  bool
 	thumbDragged   bool
+	ruleDragging   bool
+	jsonFieldDragging bool
 	vw             *ui.Signal[float32]
 	vh             *ui.Signal[float32]
 	settingsPage   *ui.Signal[int]

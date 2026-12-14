@@ -1169,8 +1169,15 @@ func (a *App) ruleCard(m *RuleModel) {
 		return s.Of()
 	}))
 	card.OnDrop(func(v ruleDrag, at ui.Point) {
+		if a.ruleDragging {
+			a.finishRuleDrag()
+		}
+	}).OnDragMove(func(v ruleDrag, at ui.Point) {
+		if v.id == m.id {
+			return
+		}
 		r := card.Bounds()
-		a.moveRule(v.id, m.id, at.Y < r.Center().Y)
+		a.moveRuleLive(v.id, m.id, at.Y < r.Center().Y)
 	}).OnDragOver(func(v ruleDrag, over bool) {
 		m.dragOver.Set(over)
 	})
@@ -1185,6 +1192,11 @@ func (a *App) ruleCard(m *RuleModel) {
 				s.Hover(s.Background(s.Palette.Surface)),
 			).Drag(ruleDrag{m.id}).OnDragging(func(on bool) {
 				m.dragging.Set(on)
+				if on {
+					a.ruleDragging = true
+				} else if a.ruleDragging {
+					a.finishRuleDrag()
+				}
 			}).Children(func() {
 				ui.Icon(iconGrip).Style(s.Width(12), s.Height(14), s.TextColor(s.Palette.TextMuted))
 			})
@@ -1243,8 +1255,10 @@ func (a *App) ruleCard(m *RuleModel) {
 				a.jsonModeTabs(m)
 			})
 			ui.Show(func() bool { return m.jsonMode.Get() == "rows" }, func() {
-				ui.DynamicOn(func() string { return strings.Join(m.jsonFields.Get(), "\x00") }, func(_ string) {
+				ui.Show(func() bool { return len(m.jsonFields.Get()) > 0 }, func() {
 					a.jsonKeyRows(m)
+				}, func() {
+					ui.Text("先选择组合列，再设置 key 映射").Style(hintStyle)
 				})
 			}, func() {
 				ui.TextArea(m.jsonKeyText).Placeholder("源字段=新key，每行一条；也支持 Tab 或逗号分隔").Label("JSON key 文本映射").
@@ -1561,72 +1575,82 @@ func (a *App) jsonFieldSelector(m *RuleModel, names []string) {
 }
 
 func (a *App) jsonKeyRows(m *RuleModel) {
-	fields := m.jsonFields.Peek()
-	if len(fields) == 0 {
-		ui.Text("先选择组合列，再设置 key 映射").Style(hintStyle)
-		return
-	}
 	ui.Text("拖动左侧手柄调整字段顺序；JSON 会按这个顺序生成").Style(hintStyle)
-	for _, name := range fields {
-		name := name
-		cur := m.jsonKeys[name]
-		if strings.TrimSpace(cur) == "" {
-			cur = name
-		}
-		key := ui.NewSignal(cur)
-		over := ui.NewSignal(false)
-		dragging := ui.NewSignal(false)
-		var row ui.Element
-		row = ui.Row().Style(s.Gap(6), s.Align(s.Center)).Style(s.Dynamic(func() s.Attr {
-			if dragging.Get() {
-				return s.Of(s.Opacity(0.55))
-			}
-			if over.Get() {
-				return s.Of(s.Radius(6), s.Background(s.Palette.Selection))
-			}
-			return s.Of()
-		}))
-		row.OnDrop(func(v jsonFieldDrag, at ui.Point) {
-			if v.rule != m.id {
-				return
-			}
-			over.Set(false)
-			r := row.Bounds()
-			a.moveJSONField(m, v.field, name, at.Y < r.Center().Y)
-		}).OnDragOver(func(v jsonFieldDrag, in bool) {
-			if v.rule == m.id {
-				over.Set(in)
-			}
-		})
-		row.Children(func() {
-			ui.Box().Label("拖动 JSON 字段 "+name).Tooltip("拖动排序").Style(
-				s.Width(14), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
-				s.Cursor(s.CursorGrab),
-			).Drag(jsonFieldDrag{rule: m.id, field: name}).OnDragging(func(on bool) {
-				dragging.Set(on)
-			}).Children(func() {
-				ui.Icon(iconGrip).Style(s.Width(10), s.Height(12), s.TextColor(s.Palette.TextMuted))
-			})
-			ui.Box().Style(
-				s.Grow(1), s.MinWidth(50), s.Height(30), s.Padding(4, 8),
-				s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-				s.Background(s.Palette.SurfaceHover), s.Align(s.Center),
-			).Children(func() {
-				ui.Text(name).Style(
-					s.FontSize(11), s.TextColor(s.Palette.Text), s.SingleLine(true),
-				).Tooltip(name).Selectable()
-			})
-			ui.Icon(iconArrow).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
-			ti := ui.TextInput(key)
-			ti.Label("JSON key")
-			ti.Placeholder(name)
-			ti.Style(inputStyle, s.Grow(1), s.MinWidth(50))
-			ti.OnChange(func() {
-				m.jsonKeys[name] = strings.TrimSpace(key.Get())
-				a.cellsChanged()
-			})
-		})
+	ui.For(m.jsonFields, func(name string) string { return name }, func(name string) {
+		a.jsonFieldRow(m, name)
+	})
+}
+
+func (a *App) jsonFieldRow(m *RuleModel, name string) {
+	cur := m.jsonKeys[name]
+	if strings.TrimSpace(cur) == "" {
+		cur = name
 	}
+	key := ui.NewSignal(cur)
+	over := ui.NewSignal(false)
+	dragging := ui.NewSignal(false)
+	var row ui.Element
+	row = ui.Row().Style(s.Gap(6), s.Align(s.Center)).Style(s.Dynamic(func() s.Attr {
+		if dragging.Get() {
+			return s.Of(s.Opacity(0.55))
+		}
+		if over.Get() {
+			return s.Of(s.Radius(6), s.Background(s.Palette.Selection))
+		}
+		return s.Of()
+	}))
+	row.OnDrop(func(v jsonFieldDrag, at ui.Point) {
+		if v.rule != m.id {
+			return
+		}
+		over.Set(false)
+		if a.jsonFieldDragging {
+			a.finishJSONFieldDrag(m)
+		}
+	}).OnDragMove(func(v jsonFieldDrag, at ui.Point) {
+		if v.rule != m.id || v.field == name {
+			return
+		}
+		r := row.Bounds()
+		a.moveJSONFieldLive(m, v.field, name, at.Y < r.Center().Y)
+	}).OnDragOver(func(v jsonFieldDrag, in bool) {
+		if v.rule == m.id {
+			over.Set(in)
+		}
+	})
+	row.Children(func() {
+		ui.Box().Label("拖动 JSON 字段 "+name).Tooltip("拖动排序").Style(
+			s.Width(14), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
+			s.Cursor(s.CursorGrab),
+		).Drag(jsonFieldDrag{rule: m.id, field: name}).OnDragging(func(on bool) {
+			dragging.Set(on)
+			if on {
+				a.jsonFieldDragging = true
+			} else if a.jsonFieldDragging {
+				a.finishJSONFieldDrag(m)
+			}
+		}).Children(func() {
+			ui.Icon(iconGrip).Style(s.Width(10), s.Height(12), s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Box().Style(
+			s.Grow(1), s.MinWidth(50), s.Height(30), s.Padding(4, 8),
+			s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Background(s.Palette.SurfaceHover), s.Align(s.Center),
+		).Children(func() {
+			ui.Text(name).Style(
+				s.FontSize(11), s.TextColor(s.Palette.Text), s.SingleLine(true),
+			).Tooltip(name).Selectable()
+		})
+		ui.Icon(iconArrow).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+		ti := ui.TextInput(key)
+		ti.Label("JSON key")
+		ti.Placeholder(name)
+		ti.Style(inputStyle, s.Grow(1), s.MinWidth(50))
+		ti.OnChange(func() {
+			m.jsonKeys[name] = strings.TrimSpace(key.Get())
+			a.cellsChanged()
+		})
+	})
 }
 
 func (a *App) transformChanged(m *RuleModel, fields []converter.Field) {

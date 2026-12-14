@@ -33,24 +33,32 @@ func fieldIndex(fields []string, name string) int {
 	return -1
 }
 
-// moveRule puts the dragged output rule before or after the target card.
-func (a *App) moveRule(dragID, targetID string, before bool) {
+// moveRuleLive reorders the output rules under the pointer. It only moves the
+// models; preview refresh and persistence wait for finishRuleDrag.
+func (a *App) moveRuleLive(dragID, targetID string, before bool) {
 	models := a.rules.Peek()
 	from := ruleIndex(models, dragID)
 	to := ruleIndex(models, targetID)
 	if from < 0 || to < 0 || from == to {
-		a.clearRuleDrag()
 		return
 	}
 	insert := to
 	if !before {
 		insert++
 	}
+	if from == insert || from+1 == insert {
+		return
+	}
 	moved := ui.MoveItems(models, []int{from}, insert)
 	a.rules.Set(moved)
 	a.reindex()
-	a.layoutChanged()
+	a.layout.Update(func(v int) int { return v + 1 })
+}
+
+func (a *App) finishRuleDrag() {
+	a.ruleDragging = false
 	a.clearRuleDrag()
+	a.layoutChanged()
 }
 
 func (a *App) clearRuleDrag() {
@@ -81,9 +89,8 @@ func (a *App) toggleJSONField(m *RuleModel, name string) {
 	a.cellsChanged()
 }
 
-// moveJSONField reorders selected JSON fields; compileJSON writes the object
-// in this order.
-func (a *App) moveJSONField(m *RuleModel, dragField, targetField string, before bool) {
+// moveJSONFieldLive reorders selected fields while the row is dragged.
+func (a *App) moveJSONFieldLive(m *RuleModel, dragField, targetField string, before bool) {
 	fields := m.jsonFields.Peek()
 	from := fieldIndex(fields, dragField)
 	to := fieldIndex(fields, targetField)
@@ -94,8 +101,15 @@ func (a *App) moveJSONField(m *RuleModel, dragField, targetField string, before 
 	if !before {
 		insert++
 	}
+	if from == insert || from+1 == insert {
+		return
+	}
 	moved := ui.MoveItems(fields, []int{from}, insert)
 	m.jsonFields.Set(moved)
+}
+
+func (a *App) finishJSONFieldDrag(m *RuleModel) {
+	a.jsonFieldDragging = false
 	a.syncJSONKeyText(m)
 	a.cellsChanged()
 }
