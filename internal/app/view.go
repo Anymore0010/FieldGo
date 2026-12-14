@@ -22,6 +22,7 @@ var (
 	iconGrip          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8 7h.01M16 7h.01M8 12h.01M16 12h.01M8 17h.01M16 17h.01"/></svg>`))
 	iconGraph         = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="3" r="1.8"/><circle cx="3.2" cy="12.4" r="1.8"/><circle cx="12.8" cy="12.4" r="1.8"/><path d="m7 4.7-3 5.9M9 4.7l3 5.9M5 12.4h6"/></svg>`))
 	iconArrow         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 7 5 5-5 5"/></svg>`))
+	iconBendUp        = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13V8a3 3 0 0 1 3-3h6"/><path d="m9.5 2 3 3-3 3"/></svg>`))
 	iconCheck         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="m8.3 12.3 2.5 2.4 4.9-5"/></svg>`))
 	iconSave          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4"/><path d="M8 20v-6h8v6"/></svg>`))
 	iconOpen          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h6l2 2h10v9H3z"/><path d="M3 10h18"/></svg>`))
@@ -207,8 +208,17 @@ func (a *App) View() {
 			return
 		}
 		frac := a.pageFraction(x)
-		a.pageFrac.Set(frac)
 		a.tabThumb.Set(ui.Point{X: frac * half})
+		if a.pageAnimating {
+			// The target stays canonical while the page glides there, so a
+			// resize during the animation keeps the chosen tab.
+			if d := frac - a.pageTarget; d < 0.01 && d > -0.01 {
+				a.pageAnimating = false
+				a.pageFrac.Set(a.pageTarget)
+			}
+			return
+		}
+		a.pageFrac.Set(frac)
 	})
 	ui.Watch(a.tabThumb.Get, func(p, _ ui.Point) {
 		if !a.draggingThumb.Get() {
@@ -468,6 +478,7 @@ func (a *App) tabBar() {
 				Animation: ui.Smooth,
 				OnDragEnd: func(ui.Point) {
 					a.thumbDragged = true
+					a.pageAnimating = false
 				},
 				OnSettle: func(at ui.Point) {
 					// OnSettle also runs for offsets set by the app (the page
@@ -670,6 +681,7 @@ func (a *App) scrollToTab() {
 	}
 	half := a.vw.Peek() / 2
 	if a.collapsed.Peek() {
+		a.pageAnimating = false
 		if a.tab.Peek() == 0 {
 			a.pageFrac.Set(0)
 			a.tabThumb.Set(ui.Point{})
@@ -686,7 +698,15 @@ func (a *App) scrollToTab() {
 		target = 1
 	}
 	a.pageFrac.Set(target)
-	a.pageScroll.ScrollTo(target*(sideW+10), 0)
+	cur := a.pageFraction(a.pageScroll.X())
+	if d := cur - target; d < 0.01 && d > -0.01 {
+		a.pageAnimating = false
+		a.pageScroll.ScrollTo(target*(sideW+10), 0)
+		return
+	}
+	a.pageTarget = target
+	a.pageAnimating = true
+	a.pageScroll.ScrollTo(target*(sideW+10), 0, ui.Smooth)
 }
 
 func (a *App) pageFraction(x float32) float32 {
@@ -712,6 +732,7 @@ func (a *App) realignTab() {
 	if !a.pageSet || !a.hasTable() {
 		return
 	}
+	a.pageAnimating = false
 	if a.pageInitPending {
 		a.pageInitPending = false
 		a.pageFrac.Set(float32(a.tab.Peek()))
@@ -1278,7 +1299,22 @@ func (a *App) ruleCardBody(m *RuleModel) {
 				ui.Icon(iconTrash).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
 			})
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(14))
+			ui.Text("新表").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Width(28), s.NoWrap(true))
+			ti := ui.TextInput(m.target)
+			ti.Placeholder("输出列名")
+			ti.Label("输出列名")
+			ti.Style(inputStyle, s.Grow(1), s.MinWidth(80))
+			ti.OnChange(func() {
+				m.autoTarget = false
+				a.layoutChanged()
+			})
+			m.targetEl = ti
+		})
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconBendUp).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			ui.Text("源表").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Width(28), s.NoWrap(true))
 			ui.Show(m.isJSON, func() {
 				a.jsonFieldSelector(m, names)
 			}, func() {
@@ -1291,16 +1327,6 @@ func (a *App) ruleCardBody(m *RuleModel) {
 					Style(inputStyle, s.Grow(1), s.MinWidth(90)).
 					OnChange(func() { a.sourceChanged(m) })
 			})
-			ui.Icon(iconArrow).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
-			ti := ui.TextInput(m.target)
-			ti.Placeholder("输出列名")
-			ti.Label("输出列名")
-			ti.Style(inputStyle, s.Grow(1), s.MinWidth(80))
-			ti.OnChange(func() {
-				m.autoTarget = false
-				a.layoutChanged()
-			})
-			m.targetEl = ti
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text("转换规则").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
@@ -1729,16 +1755,10 @@ func (a *App) jsonFieldRowBody(m *RuleModel, name string, dragging *ui.Signal[bo
 			ui.Icon(iconGrip).Style(s.Width(9), s.Height(12), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Show(func() bool { return a.rulesWidth() >= 260 }, func() {
-			ui.Box().Style(
-				s.Width(96), s.MinWidth(60), s.Height(30), s.Padding(4, 6),
-				s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-				s.Background(s.Palette.SurfaceHover), s.Align(s.Center),
-				s.Overflow(s.Clip),
-			).Children(func() {
-				ui.Text(name).Style(
-					s.FontSize(11), s.TextColor(s.Palette.Text), s.SingleLine(true),
-				).Tooltip(name).Selectable()
-			})
+			nt := ui.TextInput(ui.NewSignal(name))
+			nt.ReadOnly(true)
+			nt.Label("JSON 源字段 " + name)
+			nt.Style(inputStyle, s.Width(96), s.MinWidth(60))
 			ui.Icon(iconArrow).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
 		})
 		ti := ui.TextInput(key)

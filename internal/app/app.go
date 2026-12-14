@@ -73,6 +73,8 @@ type App struct {
 	pageInitPending bool
 	pageScroll      *ui.ScrollState
 	pageFrac        *ui.Signal[float32]
+	pageAnimating   bool
+	pageTarget      float32
 	tabThumb        *ui.Signal[ui.Point]
 	draggingThumb  *ui.Signal[bool]
 	maximized      *ui.Signal[bool]

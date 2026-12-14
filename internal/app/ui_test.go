@@ -331,6 +331,35 @@ func TestResizeKeepsMidPagePosition(t *testing.T) {
 	}
 }
 
+func TestTabSwitchScrollsSmoothly(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	tt.Advance(80 * time.Millisecond)
+	tt.Frame()
+	before := a.pageScroll.X()
+	clickTab(t, tt, a, 0)
+	if before <= 1 {
+		t.Fatalf("expected the new tab at the right, got x=%v", before)
+	}
+	if !a.pageAnimating {
+		t.Fatal("tab switch jumped instead of scrolling")
+	}
+	if got := a.pageScroll.X(); got >= before {
+		t.Fatalf("page did not start moving: %v -> %v", before, got)
+	}
+	tt.Advance(800 * time.Millisecond)
+	tt.Frame()
+	if a.pageAnimating {
+		t.Fatal("scroll animation did not finish")
+	}
+	if got := a.pageScroll.X(); got > 2 {
+		t.Fatalf("page did not reach the source tab: %v", got)
+	}
+}
+
 func TestPageScrollUpdatesTabThumbAndSurvivesResize(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
@@ -419,12 +448,16 @@ func TestFieldContextMenusAndRuleCardOrder(t *testing.T) {
 	if !ok {
 		t.Fatal("source selector missing")
 	}
+	targetRect, ok := tt.Find("输出列名")
+	if !ok {
+		t.Fatal("target input missing")
+	}
 	transform, ok := tt.Find("转换规则类型")
 	if !ok {
 		t.Fatal("transform selector missing")
 	}
-	if source.Y >= transform.Y {
-		t.Fatalf("card order source=%v transform=%v", source, transform)
+	if targetRect.Y >= source.Y || source.Y >= transform.Y {
+		t.Fatalf("card order target=%v source=%v transform=%v", targetRect, source, transform)
 	}
 }
 
@@ -1106,7 +1139,7 @@ func TestDragJSONFieldReorder(t *testing.T) {
 	if len(before) < 3 {
 		t.Fatalf("json fields = %v", before)
 	}
-	tt := ui.NewTester(a.View, 1400, 1800)
+	tt := ui.NewTester(a.View, 1400, 2400)
 	tt.Frame()
 	src, ok := tt.Find("拖动 JSON 字段 " + before[2])
 	if !ok {
@@ -1184,7 +1217,7 @@ func TestJSONFieldDeleteAndOptionsRow(t *testing.T) {
 		t.Fatal("no json rule")
 	}
 	field := m.jsonFields.Peek()[0]
-	tt := ui.NewTester(a.View, 1400, 1800)
+	tt := ui.NewTester(a.View, 1400, 2400)
 	tt.Frame()
 	indent, ok := tt.Find("JSON 缩进")
 	if !ok {
@@ -1210,7 +1243,7 @@ func TestRuleTargetKeepsTypingWithCardDrag(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
 	loadTestSample(a)
-	tt := ui.NewTester(a.View, 1400, 1800)
+	tt := ui.NewTester(a.View, 1400, 2400)
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
 	tt.Frame()
@@ -1304,7 +1337,7 @@ func TestJSONFieldDragReordersLive(t *testing.T) {
 	if len(before) < 3 {
 		t.Fatalf("json fields = %v", before)
 	}
-	tt := ui.NewTester(a.View, 1400, 1800)
+	tt := ui.NewTester(a.View, 1400, 2400)
 	tt.Frame()
 	src, ok := tt.Find("拖动 JSON 字段 " + before[2])
 	if !ok {
