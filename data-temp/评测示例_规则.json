@@ -1,13 +1,29 @@
 {
-  "app": "fieldgo",
-  "version": 1,
+  "schema": "fieldgo/rules@2",
+  "id": "evaluation-sample",
   "name": "data-temp 评测示例（本地规则）",
-  "saved_at": "2026-12-13T17:53:16+08:00",
+  "created_at": "2026-12-13T17:53:16+08:00",
+  "updated_at": "2026-12-13T17:53:16+08:00",
+  "source_fields": [
+    "能力",
+    "intent标注",
+    "uid",
+    "text",
+    "中文翻译",
+    "stand_query",
+    "service标注",
+    "type",
+    "cbm_tool_call.domain对比环境",
+    "operation对比环境",
+    "text对比环境",
+    "semantic对比环境",
+    "service对比",
+    "intent对比"
+  ],
   "rules": [
     {
       "id": "r1",
       "target": "模型版本",
-      "type": "text",
       "transform": "constant",
       "params": {
         "constant": "v57"
@@ -17,14 +33,13 @@
       "id": "r2",
       "source": "能力",
       "target": "能力分类",
-      "type": "text",
-      "transform": "none"
+      "transform": "none",
+      "params": {}
     },
     {
       "id": "r3",
       "source": "intent标注",
       "target": "三级功能点",
-      "type": "text",
       "transform": "map",
       "params": {
         "mapping": "open_favorite_list=打开收藏列表\nplay_music_with_info=播放音乐带指定范围\nclose_music=关闭音乐\nopen_ac_heating_mode=打开空调制热模式\nopen_loop_mode=打开循环模式\nadjust_ac_temperature_to_max=空调温度调到最高\nopen_ac_cooling_mode=打开空调制冷模式\nadjust_ac_temperature_to_number=空调温度调到具体数值\nadjust_ac_wind_direction_to_value=调节空调吹指定部位\nopen_seat_massage=打开座椅按摩\nadjust_seat_massage_force_to_max=座椅按摩强度调到最高\nadjust_seat_massage_time_to_number=座椅按摩时长调到具体数值\nopen_designative_in_car_lamp=打开指定车内灯\nraise_designative_in_car_lamp_brightness_little=车内灯亮度调高\nclose_designative_in_car_lamp=关闭指定车内灯\nopen_map=打开导航应用页面\nlocate_current_position=定位查询当前所在位置\nsearch_nearby_poi=poi周边搜索poi\nnavigate_poi=从当前地点导航到poi\nadd_via_loc_with_specific_poi=添加指定poi为途经点\nview_global_route=导航路线全览\nsearch_contact_code=查询联系人的号码\ndial_contact_name=打电话给联系人名\noperate_hangup=挂断\nopen_ac=打开空调\nadjust_ac_windspeed_to_exp=空调风速调到高中低挡\nlower_ac_windspeed_by_exp=空调风速调低一点\nclose_dial_tray_interface=关闭拨号盘页面\nopen_call_record_interface=打开通话记录页面\nopen_seat_heat=打开座椅加热\nadjust_seat_heat_temperature_to_max=座椅加热挡位调到最高\nclose_ac=关闭空调\ncancel_map=取消导航\nraise_volume_little=音量调大一点\nopen_sunroof_little=天窗打开一点\nopen_seat_ventilation=打开座椅通风\nadjust_screen_brightness_to_max=屏幕亮度调到最大\nadjust_volume_to_max=音量调到最大\nlower_volume_little=音量调小一点\nadjust_seat_massage_force_to_gear=座椅按摩强度调到最高\nopen_notification_center=打开通知中心\nopen_contact_list=打开通讯录\nclose_contact_list=关闭通讯录\nclose_window_little=车窗关闭一点\nclose_window=关闭车窗\nclose_ac_cooling_mode=关闭空调制冷模式\ncollect_current_location=收藏当前点\nopen_car_door=打开车门\npause_car_door=暂停打开/关闭车门\nmedia_pause=暂停\nmedia_collect=收藏\nopen_weather=打开天气\nrefresh_weather=刷新天气\nclose_weather=关闭天气\nblacklist_contact_name=拉黑指定联系人+号码\nadjust_ac_windspeed_to_max=空调风速调到最高\nlower_seat_massage_force_little=座椅按摩强度调低一点\nopen_window=打开车窗\nlower_volume_by_number=音量调小具体数值\nnavi_info_time_to_next_traffic_light=查询到达第几个红绿灯要多久\nopen_music=打开音乐\nopen_screen=打开屏幕显示\nadjust_screen_brightness_to_number=屏幕亮度调到具体数值\nclose_ac_heating_mode=关闭空调制热模式\nopen_income_call_interface=打开来电记录页面\nlower_designative_in_car_lamp_brightness_by_number=车内灯亮度调到最低\nopen_bluetooth=打开蓝牙\ncheck_bluetooth_history_connect_device=查看蓝牙历史连接设备\nopen_oil_consumption=打开油耗信息显示\nclose_oil_consumption=关闭油耗信息显示\nnavi_info_exist_or_not_of_service_area=查询前方路线是否有服务区\nopen_atmosphere_lamp=打开氛围灯\nopen_navigation_broadcast=打开导航播报\nvolume_mute=打开静音\nopen_sunroof=打开天窗\nclose_sunroof=关闭天窗\nlower_atmosphere_lamp_brightness_little=氛围灯亮度调低一点\nlaunch_app_by_name=打开指定名称的app\nplay_music_randomly=播放音乐\ndel_via_loc_with_specific_poi=删除途经点，指定待删除地点名称\nopen_defog_mode=打开除雾模式\nclose_loop_mode=空调温度调到具体数值\nopen_vehicle_refrigerator=打开冰箱\nadjust_vehicle_refrigerator_temperature_to_number=冰箱温度调到具体数值\nupdate_app_by_detail=根据名称或类别更新app\npause_update_app_by_detail=暂停更新app，指定名称或类别\nraise_ac_windspeed_by_number=空调风速调高具体数值\nraise_fragrance_intensity_by_number=香氛浓度(风速)调高具体数值\nraise_volume_by_number=音量调大具体数值\nsearch_number_attribution=查询号码归属地\nlower_ac_temperature_by_exp=空调温度调低一点\nlower_vehicle_refrigerator_temperature_little=冰箱温度调低一点\nraise_atmosphere_lamp_brightness_little=氛围灯亮度调高一点\nraise_atmosphere_lamp_change_speed_little=氛围灯变化速度调快一点\nopen_tailgate=打开尾门\nclose_tailgate=关闭尾门\nquery_current_volume=查询当前音量\nquery_ac_temperature=查询当前空调温度\nquery_vehicle_info=查询车辆设备数据\nquery_frequent_places=查询常去地点\ndelete_frequent_places_undefine=删除常去的地点，未指定具体地点\ncheck_details_of_poi=查询poi具体详情\ncollect_specific_poi=收藏指定名称的poi点\nopen_missed_call_interface=打开未接电话页面\nsearch_contact_name_with_code=根据号码查询对应的联系人姓名\noperate_redial=重拨\nopen_designative_out_car_lamp=打开指定车外灯\nclose_dehumidification_mode=打开除湿模式\nclose_seat_ventilation=关闭座椅通风\nadjust_seat_ventilation_windspeed_to_max=座椅通风风力调到最高\nopen_screen_brightness_mode=打开屏幕亮度模式\nclose_screen=关闭屏幕显示\nraise_screen_brightness_little=屏幕亮度调大一点\nmap_zoom_in_by_exp=地图放大一点\nmap_zoom_to_max=地图放到最大\nclose_video=关闭视频\nadjust_screen_brightness_to_min=屏幕亮度调到最小\nadjust_vehicle_refrigerator_temperature_to_max=冰箱温度调到最高\nopen_window_ventilation_mode=打开车窗通风\nopen_sunroof_ventilation_mode=打开天窗通风\nopen_window_curtain=打开车窗帘\nopen_sunshade=打开遮阳帘\nopen_sunshade_little=遮阳帘打开一点\nclose_window_by_number=车窗再关闭相对数值\nclose_sunroof_by_number=天窗再关闭相对数值\nsequential_play=顺序播放\nmedia_repeat=重播\nopen_app_downloaded_list=打开app已下载列表页面\nopen_app_sourcetype_list=打开app排行榜\ndownload_app_no_name=下载app，不指定名称和类别\nmusic_baike=查询作品详细信息\nopen_hotspot=打开热点"
@@ -34,13 +49,12 @@
       "id": "r4",
       "source": "uid",
       "target": "会话uid\n(同一组会话uid相同)",
-      "type": "text",
-      "transform": "none"
+      "transform": "none",
+      "params": {}
     },
     {
       "id": "r5",
       "target": "分类标签\n1-基础评测-有依赖\n2-基础评测-无依赖\n3-功能评测-有依赖\n4-功能评测-无依赖",
-      "type": "integer",
       "transform": "constant",
       "params": {
         "constant": "2"
@@ -50,64 +64,60 @@
       "id": "r6",
       "source": "text",
       "target": "text",
-      "type": "text",
-      "transform": "collapse"
+      "transform": "collapse",
+      "params": {}
     },
     {
       "id": "r7",
       "source": "中文翻译",
       "target": "text中文",
-      "type": "text",
-      "transform": "trim"
+      "transform": "trim",
+      "params": {}
     },
     {
       "id": "r8",
       "source": "stand_query",
       "target": "stand_query",
-      "type": "text",
-      "transform": "none"
+      "transform": "none",
+      "params": {}
     },
     {
       "id": "r9",
       "source": "service标注",
       "target": "期望service",
-      "type": "text",
-      "transform": "trim"
+      "transform": "trim",
+      "params": {}
     },
     {
       "id": "r10",
       "source": "intent标注",
       "target": "期望intent",
-      "type": "text",
-      "transform": "trim"
+      "transform": "trim",
+      "params": {}
     },
     {
       "id": "r11",
       "target": "期望semantic",
-      "type": "text",
       "transform": "constant",
-      "params": {
-        "constant": ""
-      }
+      "params": {}
     },
     {
       "id": "r12",
       "source": "type",
       "target": "期望type",
-      "type": "text",
-      "transform": "trim"
+      "transform": "trim",
+      "params": {}
     },
     {
       "id": "r13",
       "source": "cbm_tool_call.domain对比环境",
       "target": "模型输出结果\n（service:intent|type|stand_query \n全链路 只要service:intent）",
-      "type": "text",
-      "transform": "trim"
+      "transform": "trim",
+      "params": {}
     },
     {
       "id": "r14",
       "target": "模型正确（是/否）",
-      "type": "text",
       "transform": "compare",
       "params": {
         "compare_expr": "{service标注}:{intent标注} == {cbm_tool_call.domain对比环境}"
@@ -116,10 +126,22 @@
     {
       "id": "r15",
       "target": "全链路结果",
-      "type": "text",
       "transform": "json",
       "params": {
-        "json_mapping": "service=service标注\nintent=intent标注\noperation=operation对比环境\ntext=text对比环境\nsemantic=semantic对比环境",
+        "json_fields": [
+          "service标注",
+          "intent标注",
+          "operation对比环境",
+          "text对比环境",
+          "semantic对比环境"
+        ],
+        "json_keys": {
+          "intent标注": "intent",
+          "operation对比环境": "operation",
+          "semantic对比环境": "semantic",
+          "service标注": "service",
+          "text对比环境": "text"
+        },
         "json_indent": 4,
         "parse_json": true
       }
@@ -127,7 +149,6 @@
     {
       "id": "r16",
       "target": "全链路正确（是/否）",
-      "type": "text",
       "transform": "compare",
       "params": {
         "compare_expr": "{service对比}|{intent对比} == 一致|一致"
@@ -136,29 +157,20 @@
     {
       "id": "r17",
       "target": "全链路sid",
-      "type": "text",
       "transform": "constant",
-      "params": {
-        "constant": ""
-      }
+      "params": {}
     },
     {
       "id": "r18",
       "target": "分析",
-      "type": "text",
       "transform": "constant",
-      "params": {
-        "constant": ""
-      }
+      "params": {}
     },
     {
       "id": "r19",
       "target": "是否采纳",
-      "type": "text",
       "transform": "constant",
-      "params": {
-        "constant": ""
-      }
+      "params": {}
     }
   ]
 }
