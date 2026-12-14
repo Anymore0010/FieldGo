@@ -113,11 +113,9 @@ var (
 	hintStyle  = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 	monoStyle  = s.Of(s.Font("Cascadia Mono"), s.FontSize(11.5))
 	cardStyle  = s.Of(
-		s.Position(s.Relative),
-		s.Padding(9, 11, 10, 14), s.Gap(6),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Padding(13), s.Gap(8),
+		s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.SurfaceHover),
 		s.Radius(9),
-		s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.04)}),
 	)
 	inputStyle   = s.Of(s.Height(30), s.FontSize(12), s.Padding(4, 8))
 	iconBtnStyle = s.Of(
@@ -1281,10 +1279,6 @@ func (a *App) ruleCardBody(m *RuleModel) {
 		m.dragOver.Set(over)
 	})
 	card.Children(func() {
-		ui.Box().Style(
-			s.Position(s.Absolute), s.Left(0), s.Top(1), s.Bottom(1), s.Width(3),
-			s.Background(s.Palette.Accent), s.Radius(2),
-		).IgnoreInput(true)
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Box().Label(func() string {
 				a.layout.Get()
@@ -1303,9 +1297,7 @@ func (a *App) ruleCardBody(m *RuleModel) {
 			ti := ui.TextInput(m.target)
 			ti.Placeholder("未命名输出")
 			ti.Label("输出列名")
-			ti.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Padding(1, 0),
-				s.FontSize(13), s.FontWeight(s.Semibold),
-				s.Background(s.Transparent), s.BorderWidth(0))
+			ti.Style(inputStyle, s.Grow(1), s.MinWidth(80))
 			ti.OnChange(func() {
 				m.autoTarget = false
 				a.layoutChanged()
@@ -1327,12 +1319,12 @@ func (a *App) ruleCardBody(m *RuleModel) {
 					}
 					return v
 				}).Label("来源列").
-					Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 2),
-						s.FontSize(11.5), s.Background(s.Transparent), s.BorderWidth(0)).
+					Style(inputStyle, s.Grow(1), s.MinWidth(90)).
 					OnChange(func() { a.sourceChanged(m) })
 			})
 		})
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Background(s.Palette.SurfaceHover),
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Background(s.Palette.Surface),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Radius(6), s.Padding(3, 5, 3, 8)).Children(func() {
 			ui.Text("转换规则").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 			ui.SelectNamed(m.transform, transformIDs, transformName).
