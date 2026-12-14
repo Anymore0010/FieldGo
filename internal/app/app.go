@@ -90,6 +90,9 @@ type App struct {
 	ruleNameOpen  *ui.Signal[bool]
 	ruleNameValue *ui.Signal[string]
 	ruleNameMode  string
+	columnNameOpen  *ui.Signal[bool]
+	columnNameValue *ui.Signal[string]
+	columnNameRule  string
 }
 
 // New prepares an empty first screen. The last source table is restored by
@@ -123,6 +126,8 @@ func New() *App {
 		tool:          ui.NewSignal("table"),
 		ruleNameOpen:  ui.NewSignal(false),
 		ruleNameValue: ui.NewSignal(""),
+		columnNameOpen:  ui.NewSignal(false),
+		columnNameValue: ui.NewSignal(""),
 		vw:            ui.NewSignal(float32(0)),
 		vh:            ui.NewSignal(float32(0)),
 		zoomPercent:   ui.NewSignal(st.Zoom * 100),
@@ -800,6 +805,25 @@ func (a *App) openRuleNameDialog(mode, initial string) {
 	a.ruleNameMode = mode
 	a.ruleNameValue.Set(initial)
 	a.ruleNameOpen.Set(true)
+}
+
+func (a *App) openColumnNameEditor(m *RuleModel) {
+	a.columnNameRule = m.id
+	a.columnNameValue.Set(m.target.Peek())
+	a.columnNameOpen.Set(true)
+}
+
+func (a *App) saveColumnName() {
+	for _, m := range a.rules.Peek() {
+		if m.id != a.columnNameRule {
+			continue
+		}
+		m.target.Set(a.columnNameValue.Get())
+		m.autoTarget = false
+		a.layoutChanged()
+		break
+	}
+	a.columnNameOpen.Set(false)
 }
 
 func (a *App) confirmRuleName() {

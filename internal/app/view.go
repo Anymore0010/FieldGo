@@ -20,6 +20,7 @@ var (
 	iconPlus          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`))
 	iconTrash         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.6A1.6 1.6 0 0 1 11.1 4h1.8a1.6 1.6 0 0 1 1.6 1.6V7"/><path d="M6.6 7 7.5 19a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5L17.4 7"/><path d="M10.2 11v5.6M13.8 11v5.6"/></svg>`))
 	iconGrip          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8 7h.01M16 7h.01M8 12h.01M16 12h.01M8 17h.01M16 17h.01"/></svg>`))
+	iconMultiline     = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h9M3 8h6M3 11.5h4"/><path d="m10.5 11.5 2-2 1.5 1.5-2 2h-1.5z"/></svg>`))
 	iconGraph         = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="3" r="1.8"/><circle cx="3.2" cy="12.4" r="1.8"/><circle cx="12.8" cy="12.4" r="1.8"/><path d="m7 4.7-3 5.9M9 4.7l3 5.9M5 12.4h6"/></svg>`))
 	iconArrow         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 7 5 5-5 5"/></svg>`))
 	iconBendUp        = ui.MustParseSVG([]byte(`<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 13V8a3 3 0 0 1 3-3h6"/><path d="m9.5 2 3 3-3 3"/></svg>`))
@@ -1307,15 +1308,26 @@ func (a *App) ruleCardBody(m *RuleModel) {
 				a.layout.Get()
 				return fmt.Sprintf("%02d", m.pos+1)
 			}).Style(monoStyle, s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Width(18))
-			ti := ui.TextInput(m.target)
-			ti.Placeholder("未命名输出")
-			ti.Label("输出列名")
-			ti.Style(inputStyle, s.Grow(1), s.MinWidth(80))
-			ti.OnChange(func() {
-				m.autoTarget = false
-				a.layoutChanged()
+			ui.Box().Style(s.Position(s.Relative), s.Grow(1), s.MinWidth(80)).Children(func() {
+				ti := ui.TextInput(m.target)
+				ti.Placeholder("未命名输出")
+				ti.Label("输出列名")
+				ti.Style(inputStyle, s.Width(s.Fill), s.Padding(4, 26, 4, 8))
+				ti.OnChange(func() {
+					m.autoTarget = false
+					a.layoutChanged()
+				})
+				ti.OnSubmit(func() { a.openColumnNameEditor(m) })
+				m.targetEl = ti
+				ui.Button("").Label("多行编辑列名").Style(
+					iconBtnStyle, s.Position(s.Absolute), s.Right(2), s.Top(2),
+					s.Width(24), s.Height(26),
+				).Tooltip("多行编辑列名（Enter）").OnClick(func() {
+					a.openColumnNameEditor(m)
+				}).Children(func() {
+					ui.Icon(iconMultiline).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
+				})
 			})
-			m.targetEl = ti
 			ui.Button("").Label("删除规则").Style(iconBtnStyle).OnClick(func() { a.DeleteRule(m.id) }).Tooltip("删除规则").Children(func() {
 				ui.Icon(iconTrash).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
 			})
@@ -2093,6 +2105,20 @@ func (a *App) dialogs() {
 			}
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
 				ui.PrimaryButton("关闭").OnClick(func() { a.shortcutsOpen.Set(false) })
+			})
+		})
+	})
+	ui.Dialog(a.columnNameOpen, func(panel ui.Element) {
+		panel.Label("编辑输出列名").Style(s.Width(420), s.Padding(18))
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text("输出列名").Style(s.FontSize(14), s.FontWeight(s.Semibold))
+			ui.Text("列名可以换行；换行会保留在导出表头中。").Style(hintStyle)
+			ui.TextArea(a.columnNameValue).Label("输出列名").Style(
+				s.Width(s.Fill), s.Height(120), s.FontSize(12), s.Padding(6, 8),
+			)
+			ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
+				ui.Button("取消").Style(s.Height(28)).OnClick(func() { a.columnNameOpen.Set(false) })
+				ui.PrimaryButton("保存").Style(s.Height(28)).OnClick(a.saveColumnName)
 			})
 		})
 	})

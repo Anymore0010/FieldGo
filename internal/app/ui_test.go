@@ -207,6 +207,30 @@ func TestMultilineTargetSurvivesView(t *testing.T) {
 	}
 }
 
+func TestMultilineColumnNameDialog(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	if err := tt.Click("多行编辑列名"); err != nil {
+		t.Fatalf("open multiline editor: %v", err)
+	}
+	tt.Frame()
+	a.columnNameValue.Set("第一行\n第二行")
+	tt.Frame()
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("save multiline name: %v", err)
+	}
+	tt.Frame()
+	if got := a.rules.Peek()[0].target.Peek(); got != "第一行\n第二行" {
+		t.Fatalf("target = %q", got)
+	}
+	if a.columnNameOpen.Peek() {
+		t.Fatal("dialog stayed open")
+	}
+}
+
 func TestJSONMappingDefaultsEmptyAndShowsKeyRows(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
