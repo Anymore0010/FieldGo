@@ -71,6 +71,7 @@ type App struct {
 	pageEl        ui.Element
 	pageSet       bool
 	pageScroll    *ui.ScrollState
+	pageFrac      *ui.Signal[float32]
 	tabThumb      *ui.Signal[ui.Point]
 	draggingThumb *ui.Signal[bool]
 	maximized     *ui.Signal[bool]
@@ -108,6 +109,7 @@ func New() *App {
 		shortcutsOpen: ui.NewSignal(false),
 		settingsOpen:  ui.NewSignal(false),
 		pageScroll:    ui.NewScrollState(),
+		pageFrac:      ui.NewSignal(float32(0)),
 		tabThumb:      ui.NewSignal(ui.Point{}),
 		draggingThumb: ui.NewSignal(false),
 		maximized:     ui.NewSignal(false),
@@ -144,7 +146,7 @@ func (a *App) SetWindow(w *mygo.Window) {
 // ToggleCollapsed hides or shows the three middle columns.
 func (a *App) ToggleCollapsed() {
 	a.collapsed.Set(!a.collapsed.Peek())
-	a.c.Post(func() { a.realignTab(0) })
+	a.c.Post(a.realignTab)
 }
 
 // Focus brings the window forward for a second launch.

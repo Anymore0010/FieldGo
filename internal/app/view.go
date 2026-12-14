@@ -194,8 +194,20 @@ func (a *App) View() {
 	ui.Watch(a.tab.Get, func(_, _ int) {
 		a.c.Post(a.scrollToTab)
 	})
-	ui.Watch(a.vw.Get, func(now, prev float32) {
-		a.c.Post(func() { a.realignTab(prev) })
+	ui.Watch(a.vw.Get, func(_, _ float32) {
+		a.c.Post(a.realignTab)
+	})
+	ui.Watch(a.pageScroll.X, func(x, _ float32) {
+		if !a.pageSet || a.collapsed.Peek() || a.draggingThumb.Peek() {
+			return
+		}
+		half := a.vw.Peek() / 2
+		if half <= 0 {
+			return
+		}
+		frac := a.pageFraction(x)
+		a.pageFrac.Set(frac)
+		a.tabThumb.Set(ui.Point{X: frac * half})
 	})
 	ui.Watch(a.tabThumb.Get, func(p, _ ui.Point) {
 		if !a.draggingThumb.Get() {
@@ -208,8 +220,10 @@ func (a *App) View() {
 		if half <= 0 {
 			return
 		}
+		frac := p.X / half
+		a.pageFrac.Set(frac)
 		_, _, sideW, _, _, _, _ := a.pageMetrics()
-		a.pageEl.ScrollTo(p.X/half*(sideW+10), 0)
+		a.pageEl.ScrollTo(frac*(sideW+10), 0)
 	})
 	a.c.Post(func() {
 		a.restoreSession()
@@ -622,8 +636,10 @@ func (a *App) scrollToTab() {
 	half := a.vw.Peek() / 2
 	if a.collapsed.Peek() {
 		if a.tab.Peek() == 0 {
+			a.pageFrac.Set(0)
 			a.tabThumb.Set(ui.Point{})
 		} else {
+			a.pageFrac.Set(1)
 			a.tabThumb.Set(ui.Point{X: half})
 		}
 		a.pageEl.ScrollTo(0, 0, ui.Smooth)
@@ -631,41 +647,54 @@ func (a *App) scrollToTab() {
 	}
 	_, _, sideW, _, _, _, _ := a.pageMetrics()
 	if a.tab.Peek() == 0 {
-		a.tabThumb.Set(ui.Point{})
+		a.pageFrac.Set(0)
 		a.pageEl.ScrollTo(0, 0, ui.Smooth)
 		return
 	}
-	a.tabThumb.Set(ui.Point{X: half})
+	a.pageFrac.Set(1)
 	a.pageEl.ScrollTo(sideW+10, 0, ui.Smooth)
 }
 
-func (a *App) realignTab(prevViewport float32) {
+func (a *App) pageFraction(x float32) float32 {
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	span := sideW + 10
+	if span <= 0 {
+		return 0
+	}
+	frac := x / span
+	if frac < 0.005 {
+		return 0
+	}
+	if frac > 0.995 {
+		return 1
+	}
+	return frac
+}
+
+func (a *App) realignTab() {
 	if !a.pageSet || !a.hasTable() {
 		return
 	}
 	half := a.vw.Peek() / 2
 	if a.collapsed.Peek() {
 		if a.tab.Peek() == 0 {
+			a.pageFrac.Set(0)
 			a.tabThumb.Set(ui.Point{})
 		} else {
+			a.pageFrac.Set(1)
 			a.tabThumb.Set(ui.Point{X: half})
 		}
 		a.pageEl.ScrollTo(0, 0)
 		return
 	}
-	// Keep the same fraction of the page visible, and put the thumb at that
-	// same fraction, so a resize never separates the content from its bar.
-	frac := float32(0)
-	if prevViewport > 0 {
-		_, oldSide, _, _, _, _ := pageMetricsFor(prevViewport)
-		if oldSide+10 > 0 {
-			frac = a.pageScroll.X() / (oldSide + 10)
-		}
-	}
-	if frac < 0.001 {
+	// The fraction is canonical: the same value places the content and the
+	// thumb, so a resize never separates them and repeated resizes do not
+	// read a scroll offset a previous resize has not applied yet.
+	frac := a.pageFrac.Peek()
+	if frac < 0 {
 		frac = 0
 	}
-	if frac > 0.999 {
+	if frac > 1 {
 		frac = 1
 	}
 	_, _, sideW, _, _, _, _ := a.pageMetrics()

@@ -317,6 +317,35 @@ func TestResizeKeepsMidPagePosition(t *testing.T) {
 	}
 }
 
+func TestPageScrollUpdatesTabThumbAndSurvivesResize(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	frac := float32(0.4)
+	a.pageEl.ScrollTo(frac*(sideW+10), 0)
+	tt.Frame()
+	tt.Frame()
+	half := a.vw.Peek() / 2
+	if got, want := a.tabThumb.Peek().X, frac*half; got < want-2 || got > want+2 {
+		t.Fatalf("manual scroll thumb = %v, want %v", got, want)
+	}
+	tt.Resize(1100, 800)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	_, _, newSide, _, _, _, _ := a.pageMetrics()
+	newHalf := a.vw.Peek() / 2
+	if got, want := a.pageScroll.X()/(newSide+10), frac; got < want-0.01 || got > want+0.01 {
+		t.Fatalf("page fraction after resize = %v, want %v", got, want)
+	}
+	if got, want := a.tabThumb.Peek().X/newHalf, frac; got < want-0.01 || got > want+0.01 {
+		t.Fatalf("thumb fraction after resize = %v, want %v", got, want)
+	}
+}
+
 func TestFieldClickKeepsPageStill(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
