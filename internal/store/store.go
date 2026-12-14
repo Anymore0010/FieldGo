@@ -100,10 +100,10 @@ type Run struct {
 }
 
 func appPath(root string) string       { return filepath.Join(root, "app.json") }
-func workspacePath(root string) string { return filepath.Join(root, "workspace.json") }
-func projectsDir(root string) string   { return filepath.Join(root, "projects") }
-func projectPath(root, id string) string {
-	return filepath.Join(projectsDir(root), id+".json")
+func toolsDir(root string) string      { return filepath.Join(root, "tools") }
+func toolDir(root, tool string) string { return filepath.Join(toolsDir(root), tool) }
+func workspacePath(root, tool string) string {
+	return filepath.Join(toolDir(root, tool), "workspace.json")
 }
 func projectsDir(root, tool string) string { return filepath.Join(toolDir(root, tool), "projects") }
 func projectPath(root, tool, id string) string {

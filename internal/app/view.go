@@ -873,7 +873,7 @@ func (a *App) newFieldRow(m *RuleModel) {
 	}
 	display := strings.ReplaceAll(label, "\n", " ")
 	var row ui.Element
-	row = ui.Button("").Label("新表字段 " + display).Style(
+	row = ui.Button("").Label("新表字段 "+display).Style(
 		s.Width(s.Fill), s.Padding(6, 8), s.Gap(8), s.Radius(5),
 		s.Background(s.Palette.Surface), s.BorderWidth(0),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
@@ -1811,7 +1811,7 @@ func (a *App) jsonFieldRowBody(m *RuleModel, name string, dragging *ui.Signal[bo
 			m.jsonKeys[name] = strings.TrimSpace(key.Get())
 			a.cellsChanged()
 		})
-		ui.Button("").Label("删除 JSON 字段 " + name).Style(iconBtnStyle, s.Width(20), s.MinWidth(20)).Tooltip("从 JSON 中移除该字段").OnClick(func() {
+		ui.Button("").Label("删除 JSON 字段 "+name).Style(iconBtnStyle, s.Width(20), s.MinWidth(20)).Tooltip("从 JSON 中移除该字段").OnClick(func() {
 			a.toggleJSONField(m, name)
 		}).Children(func() {
 			ui.Icon(iconTrash).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
