@@ -25,7 +25,8 @@ var (
 	iconSave          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4"/><path d="M8 20v-6h8v6"/></svg>`))
 	iconOpen          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h6l2 2h10v9H3z"/><path d="M3 10h18"/></svg>`))
 	iconMinus         = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2 6h8"/></svg>`))
-	iconMax           = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2.5" y="2.5" width="7" height="7"/></svg>`))
+	iconMax           = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/></svg>`))
+	iconRestore       = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="7" height="7" rx="1.2"/><path d="M5.5 3.5h5.5a1.5 1.5 0 0 1 1.5 1.5v5.5"/></svg>`))
 	iconClose         = ui.MustParseSVG([]byte(`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M2.6 2.6l6.8 6.8M9.4 2.6 2.6 9.4"/></svg>`))
 	iconExternal      = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>`))
 	iconChevronDown   = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`))
@@ -193,8 +194,8 @@ func (a *App) View() {
 	ui.Watch(a.tab.Get, func(_, _ int) {
 		a.c.Post(a.scrollToTab)
 	})
-	ui.Watch(a.vw.Get, func(_, _ float32) {
-		a.c.Post(a.realignTab)
+	ui.Watch(a.vw.Get, func(now, prev float32) {
+		a.c.Post(func() { a.realignTab(prev) })
 	})
 	ui.Watch(a.tabThumb.Get, func(p, _ ui.Point) {
 		if !a.draggingThumb.Get() {
@@ -355,12 +356,21 @@ func (a *App) titlebar() {
 			}).Children(func() {
 				ui.Icon(iconMinus).Style(s.Width(12), s.Height(12))
 			})
-			ui.Button("").Label("最大化").Style(winBtnStyle).MaximizeButton().OnClick(func() {
+			ui.Button("").Label(func() string {
+				if a.maximized.Get() {
+					return "还原"
+				}
+				return "最大化"
+			}).Style(winBtnStyle).MaximizeButton().OnClick(func() {
 				if a.win != nil {
 					a.win.ToggleMaximize()
 				}
 			}).Children(func() {
-				ui.Icon(iconMax).Style(s.Width(12), s.Height(12))
+				ui.Show(a.maximized.Get, func() {
+					ui.Icon(iconRestore).Style(s.Width(12), s.Height(12))
+				}, func() {
+					ui.Icon(iconMax).Style(s.Width(12), s.Height(12))
+				})
 			})
 			ui.Button("").Label("关闭").Style(winCloseStyle).OnClick(func() {
 				if a.win != nil {
@@ -582,6 +592,11 @@ func (a *App) pageMetrics() (viewport, rulesW, sideW, fieldsW, newW, pageW, scro
 	if viewport <= 0 {
 		viewport = a.c.Size().Peek().Width
 	}
+	rulesW, sideW, fieldsW, newW, pageW, scrollX = pageMetricsFor(viewport)
+	return
+}
+
+func pageMetricsFor(viewport float32) (rulesW, sideW, fieldsW, newW, pageW, scrollX float32) {
 	if viewport <= 0 {
 		viewport = 900
 	}
@@ -624,7 +639,7 @@ func (a *App) scrollToTab() {
 	a.pageEl.ScrollTo(sideW+10, 0, ui.Smooth)
 }
 
-func (a *App) realignTab() {
+func (a *App) realignTab(prevViewport float32) {
 	if !a.pageSet || !a.hasTable() {
 		return
 	}
@@ -638,14 +653,24 @@ func (a *App) realignTab() {
 		a.pageEl.ScrollTo(0, 0)
 		return
 	}
-	if a.tab.Peek() == 0 {
-		a.tabThumb.Set(ui.Point{})
-		a.pageEl.ScrollTo(0, 0)
-		return
+	// Keep the same fraction of the page visible, and put the thumb at that
+	// same fraction, so a resize never separates the content from its bar.
+	frac := float32(0)
+	if prevViewport > 0 {
+		_, oldSide, _, _, _, _ := pageMetricsFor(prevViewport)
+		if oldSide+10 > 0 {
+			frac = a.pageScroll.X() / (oldSide + 10)
+		}
+	}
+	if frac < 0.001 {
+		frac = 0
+	}
+	if frac > 0.999 {
+		frac = 1
 	}
 	_, _, sideW, _, _, _, _ := a.pageMetrics()
-	a.tabThumb.Set(ui.Point{X: half})
-	a.pageEl.ScrollTo(sideW+10, 0)
+	a.tabThumb.Set(ui.Point{X: frac * half})
+	a.pageEl.ScrollTo(frac*(sideW+10), 0)
 }
 
 // rulesWorkspace is the fixed middle pane: source fields, transformation

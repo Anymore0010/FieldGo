@@ -73,6 +73,7 @@ type App struct {
 	pageScroll    *ui.ScrollState
 	tabThumb      *ui.Signal[ui.Point]
 	draggingThumb *ui.Signal[bool]
+	maximized     *ui.Signal[bool]
 	tabKeepScroll bool
 	vw            *ui.Signal[float32]
 	vh            *ui.Signal[float32]
@@ -109,6 +110,7 @@ func New() *App {
 		pageScroll:    ui.NewScrollState(),
 		tabThumb:      ui.NewSignal(ui.Point{}),
 		draggingThumb: ui.NewSignal(false),
+		maximized:     ui.NewSignal(false),
 		settingsPage:  ui.NewSignal(0),
 		tool:          ui.NewSignal("table"),
 		ruleNameOpen:  ui.NewSignal(false),
@@ -127,6 +129,11 @@ func New() *App {
 // SetWindow gives the app the window returned by NewWindow.
 func (a *App) SetWindow(w *mygo.Window) {
 	a.win = w
+	syncMaximized := func() { a.maximized.Set(w.IsMaximized()) }
+	syncMaximized()
+	w.OnMaximize(syncMaximized)
+	w.OnRestore(syncMaximized)
+	w.OnResize(syncMaximized)
 	w.OnClose(func(*mygo.CloseEvent) {
 		a.persistNow()
 		a.saveSettingsNow()
@@ -137,7 +144,7 @@ func (a *App) SetWindow(w *mygo.Window) {
 // ToggleCollapsed hides or shows the three middle columns.
 func (a *App) ToggleCollapsed() {
 	a.collapsed.Set(!a.collapsed.Peek())
-	a.c.Post(a.realignTab)
+	a.c.Post(func() { a.realignTab(0) })
 }
 
 // Focus brings the window forward for a second launch.

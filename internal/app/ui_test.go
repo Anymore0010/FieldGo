@@ -268,6 +268,55 @@ func TestResizeKeepsPageScroll(t *testing.T) {
 	}
 }
 
+func TestMaximizeControlShowsRestoreState(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	if _, ok := tt.Find("最大化"); !ok {
+		t.Fatal("maximize control missing")
+	}
+	a.maximized.Set(true)
+	tt.Frame()
+	if _, ok := tt.Find("还原"); !ok {
+		t.Fatalf("restore control missing when maximized: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("最大化"); ok {
+		t.Fatal("maximize control still shown when maximized")
+	}
+}
+
+func TestResizeKeepsMidPagePosition(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	tt.Drag(ui.Point{X: 100, Y: 66}, ui.Point{X: 600, Y: 66})
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	_, _, oldSide, _, _, _, _ := a.pageMetrics()
+	frac := a.pageScroll.X() / (oldSide + 10)
+	if frac <= 0.1 || frac >= 0.95 {
+		t.Fatalf("expected a mid-page position, got frac %v", frac)
+	}
+	tt.Resize(1100, 800)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	half := a.vw.Peek() / 2
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	if got, want := a.pageScroll.X(), frac*(sideW+10); got < want-2 || got > want+2 {
+		t.Fatalf("page after resize = %v, want %v", got, want)
+	}
+	if got, want := a.tabThumb.Peek().X, frac*half; got < want-2 || got > want+2 {
+		t.Fatalf("thumb after resize = %v, want %v", got, want)
+	}
+	if got, want := a.pageScroll.X()/(sideW+10), a.tabThumb.Peek().X/half; got < want-0.01 || got > want+0.01 {
+		t.Fatalf("page and thumb fractions differ: %v vs %v", got, want)
+	}
+}
+
 func TestFieldClickKeepsPageStill(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
