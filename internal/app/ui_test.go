@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -762,6 +763,108 @@ func TestSaveAndRenameUserRule(t *testing.T) {
 	list = listUserRules()
 	if len(list) != 1 || list[0].Name != "重命名规则" || a.ruleName != "重命名规则" {
 		t.Fatalf("renamed library = %+v active=%q", list, a.ruleName)
+	}
+}
+
+func TestDragRuleReorder(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	models := a.rules.Peek()
+	if len(models) < 3 {
+		t.Fatalf("rules = %d", len(models))
+	}
+	firstID, thirdID := models[0].id, models[2].id
+	src, ok := tt.Find("拖动第 3 条规则")
+	if !ok {
+		t.Fatalf("third rule grip missing: %v", tt.Texts())
+	}
+	dst, ok := tt.Find("拖动第 1 条规则")
+	if !ok {
+		t.Fatal("first rule grip missing")
+	}
+	tt.Drag(src.Center(), dst.Center())
+	tt.Frame()
+	if got := a.rules.Peek(); got[0].id != thirdID || got[1].id != firstID {
+		t.Fatalf("order = %v, %v", got[0].id, got[1].id)
+	}
+	if a.rules.Peek()[0].pos != 0 || a.snapshotRules()[0].ID != thirdID {
+		t.Fatalf("reindex after drag failed: %+v", a.snapshotRules()[0])
+	}
+	lab1, ok1 := tt.Find("拖动第 1 条规则")
+	lab3, ok3 := tt.Find("拖动第 3 条规则")
+	if !ok1 || !ok3 || lab1.Y > lab3.Y {
+		t.Fatalf("mounted grip labels are stale: 1 at %v, 3 at %v", lab1, lab3)
+	}
+	num1, ok1 := tt.Find("01")
+	num3, ok3 := tt.Find("03")
+	if !ok1 || !ok3 || num1.Y > num3.Y {
+		t.Fatalf("mounted rule numbers are stale: 01 at %v, 03 at %v", num1, num3)
+	}
+}
+
+func TestJSONFieldSelectionOrder(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	m := a.rules.Peek()[len(a.rules.Peek())-1]
+	if m.transform.Peek() != "json" {
+		t.Fatalf("last rule is not json: %s", m.transform.Peek())
+	}
+	m.jsonFields.Set(nil)
+	m.jsonKeys = map[string]string{}
+	tt := ui.NewTester(a.View, 1400, 1800)
+	tt.Frame()
+	for _, name := range []string{"客户姓名", "订单号"} {
+		if err := tt.Click("组合列"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.ChooseMenuItem(name); err != nil {
+			t.Fatalf("choose %q: %v", name, err)
+		}
+		tt.Frame()
+	}
+	if got := m.jsonFields.Peek(); len(got) != 2 || got[0] != "客户姓名" || got[1] != "订单号" {
+		t.Fatalf("selection order = %v", got)
+	}
+	if got := m.toConverter().Params.JSONFields; len(got) != 2 || got[0] != "客户姓名" {
+		t.Fatalf("saved field order = %v", got)
+	}
+}
+
+func TestDragJSONFieldReorder(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	m := a.rules.Peek()[len(a.rules.Peek())-1]
+	before := append([]string(nil), m.jsonFields.Peek()...)
+	if len(before) < 3 {
+		t.Fatalf("json fields = %v", before)
+	}
+	tt := ui.NewTester(a.View, 1400, 1800)
+	tt.Frame()
+	src, ok := tt.Find("拖动 JSON 字段 " + before[2])
+	if !ok {
+		t.Fatalf("json grip missing: %v", tt.Texts())
+	}
+	dst, ok := tt.Find("拖动 JSON 字段 " + before[0])
+	if !ok {
+		t.Fatal("first json field grip missing")
+	}
+	tt.Drag(src.Center(), ui.Point{X: dst.Center().X, Y: dst.Y + 2})
+	tt.Frame()
+	got := m.jsonFields.Peek()
+	want := []string{before[2], before[0], before[1]}
+	if !equalStrings(got, want) {
+		t.Fatalf("json order = %v, want %v", got, want)
+	}
+	if conv := m.toConverter().Params; conv.JSONFields[0] != before[2] {
+		t.Fatalf("compile order = %v", conv.JSONFields)
+	}
+	if lines := strings.Split(m.jsonKeyText.Peek(), "\n"); len(lines) == 0 || !strings.HasPrefix(lines[0], before[2]+"=") {
+		t.Fatalf("text mirror = %q", m.jsonKeyText.Peek())
 	}
 }
 

@@ -19,6 +19,7 @@ var (
 	iconExport        = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M4.5 15v3.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>`))
 	iconPlus          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`))
 	iconTrash         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9.5 7V5.6A1.6 1.6 0 0 1 11.1 4h1.8a1.6 1.6 0 0 1 1.6 1.6V7"/><path d="M6.6 7 7.5 19a1.6 1.6 0 0 0 1.6 1.5h5.8a1.6 1.6 0 0 0 1.6-1.5L17.4 7"/><path d="M10.2 11v5.6M13.8 11v5.6"/></svg>`))
+	iconGrip          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8 7h.01M16 7h.01M8 12h.01M16 12h.01M8 17h.01M16 17h.01"/></svg>`))
 	iconArrow         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="m13 7 5 5-5 5"/></svg>`))
 	iconCheck         = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="m8.3 12.3 2.5 2.4 4.9-5"/></svg>`))
 	iconSave          = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v6h8V4"/><path d="M8 20v-6h8v6"/></svg>`))
@@ -1068,17 +1069,45 @@ func (a *App) ruleCard(m *RuleModel) {
 		names[i] = f.Name
 	}
 	sourceIDs := append([]string{""}, names...)
-	card := ui.Column().Style(cardStyle)
+	var card ui.Element
+	card = ui.Column().Style(cardStyle)
 	card.Style(s.Dynamic(func() s.Attr {
+		if m.dragging.Get() {
+			return s.Of(s.Opacity(0.55))
+		}
+		if m.dragOver.Get() {
+			return s.Of(s.BorderColor(s.Palette.Accent))
+		}
 		active := a.activeSource.Get()
 		if a.activeRule.Get() == m.id || (active != "" && m.usesField(active)) {
 			return s.Of(s.BorderColor(s.Palette.Accent))
 		}
 		return s.Of()
 	}))
+	card.OnDrop(func(v ruleDrag, at ui.Point) {
+		r := card.Bounds()
+		a.moveRule(v.id, m.id, at.Y < r.Center().Y)
+	}).OnDragOver(func(v ruleDrag, over bool) {
+		m.dragOver.Set(over)
+	})
 	card.Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			ui.Text(fmt.Sprintf("%02d", m.pos+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(20))
+			ui.Box().Label(func() string {
+				a.layout.Get()
+				return fmt.Sprintf("拖动第 %d 条规则", m.pos+1)
+			}).Tooltip("拖动排序").Style(
+				s.Width(16), s.Height(24), s.Radius(4),
+				s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorGrab),
+				s.Hover(s.Background(s.Palette.Surface)),
+			).Drag(ruleDrag{m.id}).OnDragging(func(on bool) {
+				m.dragging.Set(on)
+			}).Children(func() {
+				ui.Icon(iconGrip).Style(s.Width(12), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+			ui.Text(func() string {
+				a.layout.Get()
+				return fmt.Sprintf("%02d", m.pos+1)
+			}).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(20))
 			ui.SelectNamed(m.transform, transformIDs, transformName).
 				Label("生成方式").Style(inputStyle, s.Grow(1), s.MinWidth(90)).
 				OnChange(func() { a.transformChanged(m, fields) })
@@ -1088,9 +1117,7 @@ func (a *App) ruleCard(m *RuleModel) {
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Show(m.isJSON, func() {
-				ui.MultiSelect(m.jsonFields, names).Label("组合列").Placeholder("选择要组合的列").
-					Style(inputStyle, s.Grow(1), s.MinWidth(120)).
-					OnChange(func() { a.cellsChanged() })
+				a.jsonFieldSelector(m, names)
 			}, func() {
 				ui.SelectNamed(m.source, sourceIDs, func(v string) string {
 					if v == "" {
@@ -1408,12 +1435,44 @@ func (a *App) jsonModeTabs(m *RuleModel) {
 	})
 }
 
+// jsonFieldSelector chooses the JSON fields. New fields go to the end, so the
+// selection order is the order compileJSON writes.
+func (a *App) jsonFieldSelector(m *RuleModel, names []string) {
+	ui.Button("").Label("组合列").Menu(func(menu *ui.Menu) {
+		if len(names) == 0 {
+			menu.Item("没有可组合的字段").Disabled(true)
+			return
+		}
+		for _, name := range names {
+			name := name
+			menu.Item(name).Checked(fieldIndex(m.jsonFields.Peek(), name) >= 0).OnClick(func() {
+				a.toggleJSONField(m, name)
+			})
+		}
+	}).Style(inputStyle, s.Grow(1), s.MinWidth(120), s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Text(func() string {
+			fields := m.jsonFields.Get()
+			if len(fields) == 0 {
+				return "选择要组合的列"
+			}
+			return strings.Join(fields, "、")
+		}).Style(s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
+			if len(m.jsonFields.Get()) == 0 {
+				return s.Of(s.TextColor(s.Palette.TextMuted))
+			}
+			return s.Of()
+		}))
+		ui.Icon(iconChevronDown).Style(s.Width(10), s.Height(10), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
 func (a *App) jsonKeyRows(m *RuleModel) {
 	fields := m.jsonFields.Peek()
 	if len(fields) == 0 {
 		ui.Text("先选择组合列，再设置 key 映射").Style(hintStyle)
 		return
 	}
+	ui.Text("拖动左侧手柄调整字段顺序；JSON 会按这个顺序生成").Style(hintStyle)
 	for _, name := range fields {
 		name := name
 		cur := m.jsonKeys[name]
@@ -1421,7 +1480,39 @@ func (a *App) jsonKeyRows(m *RuleModel) {
 			cur = name
 		}
 		key := ui.NewSignal(cur)
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		over := ui.NewSignal(false)
+		dragging := ui.NewSignal(false)
+		var row ui.Element
+		row = ui.Row().Style(s.Gap(6), s.Align(s.Center)).Style(s.Dynamic(func() s.Attr {
+			if dragging.Get() {
+				return s.Of(s.Opacity(0.55))
+			}
+			if over.Get() {
+				return s.Of(s.Radius(6), s.Background(s.Palette.Selection))
+			}
+			return s.Of()
+		}))
+		row.OnDrop(func(v jsonFieldDrag, at ui.Point) {
+			if v.rule != m.id {
+				return
+			}
+			over.Set(false)
+			r := row.Bounds()
+			a.moveJSONField(m, v.field, name, at.Y < r.Center().Y)
+		}).OnDragOver(func(v jsonFieldDrag, in bool) {
+			if v.rule == m.id {
+				over.Set(in)
+			}
+		})
+		row.Children(func() {
+			ui.Box().Label("拖动 JSON 字段 "+name).Tooltip("拖动排序").Style(
+				s.Width(14), s.Height(30), s.Align(s.Center), s.Justify(s.Center),
+				s.Cursor(s.CursorGrab),
+			).Drag(jsonFieldDrag{rule: m.id, field: name}).OnDragging(func(on bool) {
+				dragging.Set(on)
+			}).Children(func() {
+				ui.Icon(iconGrip).Style(s.Width(10), s.Height(12), s.TextColor(s.Palette.TextMuted))
+			})
 			ui.Box().Style(
 				s.Grow(1), s.MinWidth(50), s.Height(30), s.Padding(4, 8),
 				s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border),

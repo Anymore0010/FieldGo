@@ -243,6 +243,16 @@ func equalStringSlices(a, b []string) bool {
 	return true
 }
 
+func TestJSONFieldOrderFollowsSelection(t *testing.T) {
+	tbl := &Table{Fields: []Field{{Name: "a", Column: 0}, {Name: "b", Column: 1}}}
+	rules := []Rule{{ID: "j", Target: "out", Transform: TransformJSON, Params: Params{JSONFields: []string{"b", "a"}}}}
+	cell := Compile(tbl.Fields, rules).ConvertRow([]string{"1", "2"})[0]
+	b, a := strings.Index(cell.Text, `"b":`), strings.Index(cell.Text, `"a":`)
+	if b < 0 || a < 0 || b > a {
+		t.Fatalf("json order = %s", cell.Text)
+	}
+}
+
 func TestJSONMappingStructuredWhenSafe(t *testing.T) {
 	raw := []byte(`{"app":"fieldgo","version":1,"rules":[{"id":"j","target":"out","transform":"json","params":{"json_mapping":"order=订单号\nname=客户姓名"}}]}`)
 	set, err := ParseRuleSet(raw, "")

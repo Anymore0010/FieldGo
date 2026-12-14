@@ -47,6 +47,9 @@ type RuleModel struct {
 	targetEl   *ui.TextInputElement
 	card       ui.Element
 	cardSet    bool
+
+	dragOver *ui.Signal[bool]
+	dragging *ui.Signal[bool]
 }
 
 func newRuleModel(a *App, r converter.Rule, fields []converter.Field) *RuleModel {
@@ -82,6 +85,8 @@ func newRuleModel(a *App, r converter.Rule, fields []converter.Field) *RuleModel
 		jsonIndent:   ui.NewSignal(jsonIndentString(r.Params.JSONIndent)),
 		parseJSON:    ui.NewSignal(r.Params.ParseJSON),
 		autoTarget:   r.Source != "" && (r.Target == "" || r.Target == r.Source),
+		dragOver:     ui.NewSignal(false),
+		dragging:     ui.NewSignal(false),
 	}
 	m.mapSeq = len(m.mapRows.Peek())
 	return m
