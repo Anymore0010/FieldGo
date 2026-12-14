@@ -891,7 +891,7 @@ func (a *App) LoadCustomerSample() {
 }
 
 func (a *App) AddRule() {
-	a.addRuleAt(len(a.rules.Peek()))
+	a.addRuleAt(len(a.rules.Peek()), true)
 }
 
 // AddRuleNear inserts an output column above or below the given rule.
@@ -902,10 +902,10 @@ func (a *App) AddRuleNear(id string, above bool) {
 	} else if !above {
 		idx++
 	}
-	a.addRuleAt(idx)
+	a.addRuleAt(idx, false)
 }
 
-func (a *App) addRuleAt(idx int) {
+func (a *App) addRuleAt(idx int, toEnd bool) {
 	t := a.currentTable()
 	models := a.rules.Peek()
 	if idx < 0 {
@@ -931,7 +931,18 @@ func (a *App) addRuleAt(idx int) {
 	a.rules.Set(out)
 	a.activeRule.Set(m.id)
 	a.layoutChanged()
-	a.c.Post(func() { m.targetEl.Focus() })
+	a.c.Post(func() {
+		m.targetEl.Focus(ui.FocusOptions{PreventScroll: true})
+		a.c.Post(func() {
+			align := s.Center
+			if toEnd {
+				align = s.End
+			}
+			m.card.ScrollIntoView(ui.ScrollIntoViewOptions{
+				Align: align, Animation: &ui.Smooth, NearestContainer: true,
+			})
+		})
+	})
 }
 
 // AddRuleFromField adds a column that reads name, as the source column's
@@ -952,7 +963,14 @@ func (a *App) AddRuleFromField(name string) {
 	a.rules.Set(models)
 	a.activeRule.Set(m.id)
 	a.layoutChanged()
-	a.c.Post(func() { m.targetEl.Focus() })
+	a.c.Post(func() {
+		m.targetEl.Focus(ui.FocusOptions{PreventScroll: true})
+		a.c.Post(func() {
+			m.card.ScrollIntoView(ui.ScrollIntoViewOptions{
+				Align: s.End, Animation: &ui.Smooth, NearestContainer: true,
+			})
+		})
+	})
 }
 
 func (a *App) uniqueOutputName(base string) string {
