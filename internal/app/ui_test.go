@@ -1136,6 +1136,15 @@ func TestRuleGraphInteraction(t *testing.T) {
 	if got := a.graphOutputPreview(0); got != "A-240703" {
 		t.Fatalf("output preview = %q", got)
 	}
+	for i, r := range a.snapshotRules() {
+		if r.Transform != converter.TransformJSON {
+			continue
+		}
+		got := a.graphOutputPreview(i)
+		if !strings.Contains(got, "\n") || !strings.Contains(got, `"订单号"`) {
+			t.Fatalf("JSON preview is not formatted: %q", got)
+		}
+	}
 
 	off := a.graphOffset("L:订单号")
 	node, ok := tt.Find("图谱源字段 订单号")

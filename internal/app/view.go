@@ -1349,7 +1349,7 @@ func (a *App) graphOutputPreview(idx int) string {
 	if c.Err != "" {
 		return "⚠ " + c.Err
 	}
-	v := c.Short()
+	v := strings.TrimSpace(c.Text)
 	if v == "" {
 		return "—"
 	}
@@ -1572,8 +1572,23 @@ func (a *App) ruleGraphBody() {
 						ui.Box().Label("值预览 " + display).Style(
 							s.Width(14), s.Height(14), s.Align(s.Center), s.Justify(s.Center),
 							s.Cursor(s.CursorPointer),
-						).Tooltip(preview).Children(func() {
+						).OnHover(func(in bool) {
+							tipOpen.Set(in)
+						})
+						eye.Children(func() {
 							ui.Icon(iconEye).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
+						})
+						ui.Popover(eye, tipOpen, func(panel ui.Element) {
+							panel.Label("值预览")
+							panel.Style(
+								s.Width(340), s.MaxWidth(420), s.Padding(10),
+								s.Background(s.Palette.Surface),
+								s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8),
+								s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.16)}),
+							)
+							panel.Children(func() {
+								ui.Text(preview()).Style(monoStyle, s.FontSize(10.5), s.Wrap(true))
+							})
 						})
 					})
 				})

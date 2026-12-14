@@ -830,9 +830,21 @@ func (a *App) openColumnNameEditor(m *RuleModel) {
 func (a *App) ToggleRuleGraph() {
 	on := !a.ruleGraph.Peek()
 	a.ruleGraph.Set(on)
+	if on {
+		if a.graphSel.Peek() != "" && a.graphFlow == nil {
+			a.graphFlow = ui.Loop(1400*time.Millisecond, ui.Linear)
+		}
+	}
 	if !on {
-		a.graphSel.Set("")
 		a.stopGraphFlow()
+		// Keep the selection styling while the flip runs, then clear it once
+		// the graph is off screen. Clearing it here restyles every node in
+		// the same frame the flip starts, which shows up as a hitch.
+		time.AfterFunc(300*time.Millisecond, func() {
+			if !a.ruleGraph.Peek() {
+				a.graphSel.Set("")
+			}
+		})
 	}
 	if a.ruleFlip == nil {
 		return
