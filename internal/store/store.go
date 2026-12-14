@@ -169,7 +169,7 @@ func SaveSettings(st Settings) error {
 
 // LoadWorkspace returns the default workspace when none is stored.
 func LoadWorkspace() (Workspace, error) {
-	ws := Workspace{Schema: WorkspaceSchema, ActiveProject: DefaultProjectID}
+	ws := Workspace{Schema: WorkspaceSchema, ActiveProject: DefaultProjectID, Tab: 1}
 	root, err := Root()
 	if err != nil {
 		return ws, err
@@ -182,13 +182,13 @@ func LoadWorkspace() (Workspace, error) {
 		return ws, err
 	}
 	if err := json.Unmarshal(data, &ws); err != nil {
-		return Workspace{Schema: WorkspaceSchema, ActiveProject: DefaultProjectID}, err
+		return Workspace{Schema: WorkspaceSchema, ActiveProject: DefaultProjectID, Tab: 1}, err
 	}
 	if ws.ActiveProject == "" {
 		ws.ActiveProject = DefaultProjectID
 	}
 	if ws.Tab < 0 || ws.Tab > 1 {
-		ws.Tab = 0
+		ws.Tab = 1
 	}
 	ws.Schema = WorkspaceSchema
 	return ws, nil

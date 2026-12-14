@@ -79,6 +79,17 @@ func TestRunRecord(t *testing.T) {
 	}
 }
 
+func TestWorkspaceDefaultsToNewTab(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	ws, err := LoadWorkspace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.Tab != 1 {
+		t.Fatalf("default tab = %d, want 1", ws.Tab)
+	}
+}
+
 func TestMigrateFlatLayout(t *testing.T) {
 	root := useTempRoot(t)
 	write := func(name, body string) {

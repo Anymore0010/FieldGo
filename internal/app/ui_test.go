@@ -244,6 +244,8 @@ func TestResizeKeepsPageScroll(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
 	clickTab(t, tt, a, 1)
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
@@ -292,7 +294,17 @@ func TestResizeKeepsMidPagePosition(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
-	tt.Drag(ui.Point{X: 100, Y: 66}, ui.Point{X: 600, Y: 66})
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	clickTab(t, tt, a, 0)
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	bar, ok := tt.Find("页签滚动条")
+	if !ok {
+		t.Fatal("tab scrollbar missing")
+	}
+	start := ui.Point{X: bar.X + 100, Y: bar.Center().Y}
+	tt.Drag(start, ui.Point{X: 600, Y: start.Y})
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	_, _, oldSide, _, _, _, _ := a.pageMetrics()
@@ -323,9 +335,11 @@ func TestPageScrollUpdatesTabThumbAndSurvivesResize(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
 	_, _, sideW, _, _, _, _ := a.pageMetrics()
 	frac := float32(0.4)
-	a.pageEl.ScrollTo(frac*(sideW+10), 0)
+	a.pageScroll.ScrollTo(frac*(sideW+10), 0)
 	tt.Frame()
 	tt.Frame()
 	half := a.vw.Peek() / 2
@@ -441,8 +455,10 @@ func TestDesktopLayouts(t *testing.T) {
 				t.Fatalf("%v: %s out of bounds: %v %v", size, name, r, ok)
 			}
 		}
+		clickTab(t, tt, a, 0)
+		tt.Advance(100 * 1e6)
 		clickTab(t, tt, a, 1)
-		tt.Advance(600 * 1e6)
+		tt.Advance(100 * 1e6)
 		for _, name := range []string{"新表字段", "新表预览"} {
 			r, ok := tt.Find(name)
 			if !ok || r.X < -1 || r.X+r.W > size[0]+1 || r.Y < -1 || r.Y+r.H > size[1]+1 {
@@ -482,6 +498,53 @@ func TestRestoreMixedSchemaSkipsConfirm(t *testing.T) {
 	}
 }
 
+func TestDefaultsToNewTab(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	if a.tab.Peek() != 1 {
+		t.Fatalf("default tab = %d", a.tab.Peek())
+	}
+	if got := a.pageFrac.Peek(); got != 1 {
+		t.Fatalf("default page fraction = %v", got)
+	}
+	if got, want := a.tabThumb.Peek().X, a.vw.Peek()/2; got != want {
+		t.Fatalf("default thumb = %v, want %v", got, want)
+	}
+}
+
+func TestMaximizeKeepsNewTabFromNarrowWindow(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 700, 700)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	clickTab(t, tt, a, 1)
+	tt.Resize(1400, 900)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	if a.tab.Peek() != 1 {
+		t.Fatalf("tab after maximize = %d", a.tab.Peek())
+	}
+	if got := a.pageFrac.Peek(); got < 0.999 {
+		t.Fatalf("page fraction after maximize = %v", got)
+	}
+	if got, want := a.tabThumb.Peek().X, a.vw.Peek()/2; got < want-1 || got > want+1 {
+		t.Fatalf("thumb after maximize = %v, want %v", got, want)
+	}
+	_, _, sideW, _, _, _, _ := a.pageMetrics()
+	if got := a.pageScroll.X(); got < sideW+8 {
+		t.Fatalf("page after maximize = %v, want ~%v", got, sideW+10)
+	}
+}
+
 func TestTabsFillWidth(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
@@ -503,6 +566,9 @@ func TestTabsFillWidth(t *testing.T) {
 	if !ok || block.W < 680 {
 		t.Fatalf("tab block is not one tab wide: %v %v", block, ok)
 	}
+	if block.Y < 880 {
+		t.Fatalf("tab block is not at the bottom: %v", block)
+	}
 }
 
 func TestTabScrollbarTracksTabs(t *testing.T) {
@@ -510,6 +576,11 @@ func TestTabScrollbarTracksTabs(t *testing.T) {
 	a := New()
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	clickTab(t, tt, a, 0)
+	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	clickTab(t, tt, a, 1)
 	tt.Advance(600 * time.Millisecond)
@@ -585,7 +656,17 @@ func TestTabScrollbarDragsPage(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
-	tt.Drag(ui.Point{X: 350, Y: 66}, ui.Point{X: 1050, Y: 66})
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	clickTab(t, tt, a, 0)
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	bar, ok := tt.Find("页签滚动条")
+	if !ok {
+		t.Fatal("tab scrollbar missing")
+	}
+	start := ui.Point{X: bar.X + 100, Y: bar.Center().Y}
+	tt.Drag(start, ui.Point{X: 1050, Y: start.Y})
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	if a.pageScroll.X() <= 0 {
@@ -602,7 +683,17 @@ func TestTabThumbStopsBetweenTabs(t *testing.T) {
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 1400, 900)
 	tt.Frame()
-	tt.Drag(ui.Point{X: 100, Y: 66}, ui.Point{X: 600, Y: 66})
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	clickTab(t, tt, a, 0)
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	bar, ok := tt.Find("页签滚动条")
+	if !ok {
+		t.Fatal("tab scrollbar missing")
+	}
+	start := ui.Point{X: bar.X + 100, Y: bar.Center().Y}
+	tt.Drag(start, ui.Point{X: 600, Y: start.Y})
 	tt.Advance(200 * time.Millisecond)
 	tt.Frame()
 	half := a.vw.Peek() / 2
@@ -626,6 +717,9 @@ func TestCollapseAtNarrowSourceHeader(t *testing.T) {
 	a := New()
 	loadTestSample(a)
 	tt := ui.NewTester(a.View, 700, 900)
+	tt.Frame()
+	clickTab(t, tt, a, 0)
+	tt.Advance(50 * time.Millisecond)
 	tt.Frame()
 	r, ok := tt.Find("收起转换规则")
 	if !ok || r.X < -1 || r.X+r.W > 701 {

@@ -178,6 +178,7 @@ func (a *App) View() {
 			a.titlebar()
 			ui.Show(a.hasTable, a.toolbar)
 			ui.Show(a.hasTable, a.page, a.emptyState)
+			ui.Show(a.hasTable, a.tabScrollbar)
 		})
 	a.dialogs()
 	// settings dialog is built with the others below
@@ -198,7 +199,7 @@ func (a *App) View() {
 		a.c.Post(a.realignTab)
 	})
 	ui.Watch(a.pageScroll.X, func(x, _ float32) {
-		if !a.pageSet || a.collapsed.Peek() || a.draggingThumb.Peek() {
+		if !a.pageSet || a.pageInitPending || a.collapsed.Peek() || a.draggingThumb.Peek() {
 			return
 		}
 		half := a.vw.Peek() / 2
@@ -223,7 +224,7 @@ func (a *App) View() {
 		frac := p.X / half
 		a.pageFrac.Set(frac)
 		_, _, sideW, _, _, _, _ := a.pageMetrics()
-		a.pageEl.ScrollTo(frac*(sideW+10), 0)
+		a.pageScroll.ScrollTo(frac*(sideW+10), 0)
 	})
 	a.c.Post(func() {
 		a.restoreSession()
@@ -449,11 +450,34 @@ func (a *App) toolbar() {
 			a.tab.Set(idx)
 		}
 	}).Children(func() {
-		ui.DynamicOn(func() int { return int(a.vw.Get()) }, func(_ int) {
-			half := a.vw.Peek() / 2
+		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.ZIndex(1)).IgnoreInput(true).Children(func() {
+			a.tabLabel("源表", 0)
+			a.tabLabel("新表", 1)
+		})
+	})
+}
+
+// tabScrollbar is the draggable page indicator, kept at the bottom where a
+// horizontal scrollbar is expected.
+func (a *App) tabScrollbar() {
+	ui.DynamicOn(func() int { return int(a.vw.Get()) }, func(_ int) {
+		half := a.vw.Peek() / 2
+		thumbW := half - 8
+		if thumbW < 20 {
+			thumbW = 20
+		}
+		ui.Box().Style(
+			s.Width(s.Fill), s.Height(12), s.Position(s.Relative),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
+		).Children(func() {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(4), s.Right(4), s.Top(4), s.Height(4),
+				s.Radius(2), s.Background(s.Palette.SurfaceHover),
+			).IgnoreInput(true)
 			ui.Box().Label("页签滚动条").Style(
-				s.Position(s.Absolute), s.Left(4), s.Top(4),
-				s.Width(half-8), s.Height(30), s.Radius(9),
+				s.Position(s.Absolute), s.Left(4), s.Top(3),
+				s.Width(thumbW), s.Height(6), s.Radius(3),
 				s.Background(s.Palette.Selection),
 			).Draggable(a.tabThumb, ui.DraggableOptions{
 				Axis:      s.Horizontal,
@@ -472,10 +496,6 @@ func (a *App) toolbar() {
 					}
 				},
 			})
-		})
-		ui.Row().Style(s.Width(s.Fill), s.Height(38), s.ZIndex(1)).IgnoreInput(true).Children(func() {
-			a.tabLabel("源表", 0)
-			a.tabLabel("新表", 1)
 		})
 	})
 }
@@ -497,6 +517,7 @@ func (a *App) tabLabel(label string, idx int) {
 // page is one continuous horizontal surface: 源表 | 源表字段/转换规则/新表字段 | 新表. The tabs
 // scroll to either side; the middle stays between them with a fixed width.
 func (a *App) page() {
+	first := !a.pageSet
 	a.pageSet = true
 	ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Position(s.Relative)).Children(func() {
 		a.carouselPage()
@@ -513,6 +534,11 @@ func (a *App) page() {
 			})
 		})
 	})
+	if first {
+		a.pageInitPending = true
+		a.pageFrac.Set(float32(a.tab.Peek()))
+		a.c.Post(a.realignTab)
+	}
 }
 
 func (a *App) carouselPage() {
@@ -569,7 +595,7 @@ func (a *App) drawerReveal(fromLeft bool) {
 }
 
 func (a *App) pageHeight() float32 {
-	h := a.vh.Get() - 36 - 38
+	h := a.vh.Get() - 36 - 38 - 12
 	if h < 220 {
 		h = 220
 	}
@@ -642,22 +668,24 @@ func (a *App) scrollToTab() {
 			a.pageFrac.Set(1)
 			a.tabThumb.Set(ui.Point{X: half})
 		}
-		a.pageEl.ScrollTo(0, 0, ui.Smooth)
+		a.pageScroll.ScrollTo(0, 0)
 		return
 	}
 	_, _, sideW, _, _, _, _ := a.pageMetrics()
-	if a.tab.Peek() == 0 {
-		a.pageFrac.Set(0)
-		a.pageEl.ScrollTo(0, 0, ui.Smooth)
-		return
+	target := float32(0)
+	if a.tab.Peek() == 1 {
+		target = 1
 	}
-	a.pageFrac.Set(1)
-	a.pageEl.ScrollTo(sideW+10, 0, ui.Smooth)
+	a.pageFrac.Set(target)
+	a.pageScroll.ScrollTo(target*(sideW+10), 0)
 }
 
 func (a *App) pageFraction(x float32) float32 {
-	_, _, sideW, _, _, _, _ := a.pageMetrics()
-	span := sideW + 10
+	span := a.pageScroll.MaxX()
+	if span <= 0 {
+		_, _, sideW, _, _, _, _ := a.pageMetrics()
+		span = sideW + 10
+	}
 	if span <= 0 {
 		return 0
 	}
@@ -675,6 +703,10 @@ func (a *App) realignTab() {
 	if !a.pageSet || !a.hasTable() {
 		return
 	}
+	if a.pageInitPending {
+		a.pageInitPending = false
+		a.pageFrac.Set(float32(a.tab.Peek()))
+	}
 	half := a.vw.Peek() / 2
 	if a.collapsed.Peek() {
 		if a.tab.Peek() == 0 {
@@ -684,7 +716,7 @@ func (a *App) realignTab() {
 			a.pageFrac.Set(1)
 			a.tabThumb.Set(ui.Point{X: half})
 		}
-		a.pageEl.ScrollTo(0, 0)
+		a.pageScroll.ScrollTo(0, 0)
 		return
 	}
 	// The fraction is canonical: the same value places the content and the
@@ -699,7 +731,7 @@ func (a *App) realignTab() {
 	}
 	_, _, sideW, _, _, _, _ := a.pageMetrics()
 	a.tabThumb.Set(ui.Point{X: frac * half})
-	a.pageEl.ScrollTo(frac*(sideW+10), 0)
+	a.pageScroll.ScrollTo(frac*(sideW+10), 0)
 }
 
 // rulesWorkspace is the fixed middle pane: source fields, transformation

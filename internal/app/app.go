@@ -68,17 +68,18 @@ type App struct {
 	settingsTimer *time.Timer
 	settingsMu    sync.Mutex
 	settingsDirty bool
-	pageEl        ui.Element
-	pageSet       bool
-	pageScroll    *ui.ScrollState
-	pageFrac      *ui.Signal[float32]
-	tabThumb      *ui.Signal[ui.Point]
-	draggingThumb *ui.Signal[bool]
-	maximized     *ui.Signal[bool]
-	tabKeepScroll bool
-	vw            *ui.Signal[float32]
-	vh            *ui.Signal[float32]
-	settingsPage  *ui.Signal[int]
+	pageEl          ui.Element
+	pageSet         bool
+	pageInitPending bool
+	pageScroll      *ui.ScrollState
+	pageFrac        *ui.Signal[float32]
+	tabThumb        *ui.Signal[ui.Point]
+	draggingThumb  *ui.Signal[bool]
+	maximized      *ui.Signal[bool]
+	tabKeepScroll  bool
+	vw             *ui.Signal[float32]
+	vh             *ui.Signal[float32]
+	settingsPage   *ui.Signal[int]
 	tool          *ui.Signal[string]
 
 	ruleNameOpen  *ui.Signal[bool]
@@ -109,7 +110,7 @@ func New() *App {
 		shortcutsOpen: ui.NewSignal(false),
 		settingsOpen:  ui.NewSignal(false),
 		pageScroll:    ui.NewScrollState(),
-		pageFrac:      ui.NewSignal(float32(0)),
+		pageFrac:      ui.NewSignal(float32(1)),
 		tabThumb:      ui.NewSignal(ui.Point{}),
 		draggingThumb: ui.NewSignal(false),
 		maximized:     ui.NewSignal(false),
@@ -123,7 +124,7 @@ func New() *App {
 		zoomHover:     ui.NewSignal(false),
 		zoomPress:     ui.NewSignal(false),
 		appearance:    ui.NewSignal(appearanceIndex(st.Appearance)),
-		tab:           ui.NewSignal(0),
+		tab:           ui.NewSignal(1),
 	}
 	return a
 }
@@ -320,7 +321,7 @@ func (a *App) ChooseImport() {
 			})
 			return
 		}
-		a.loadPaths(paths, 0, "")
+		a.loadPaths(paths, 1, "")
 	}()
 }
 
@@ -330,7 +331,7 @@ func (a *App) ImportPaths(paths []string) {
 		return
 	}
 	a.busy.Set(true)
-	go a.loadPaths(paths, 0, "")
+	go a.loadPaths(paths, 1, "")
 }
 
 func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
@@ -854,7 +855,7 @@ func (a *App) LoadCustomerSample() {
 	a.sessionMerge = ""
 	a.clearActiveRule()
 	a.applyTable(t, converter.CustomerSampleRules())
-	a.tab.Set(0)
+	a.tab.Set(1)
 	a.ready = true
 	a.saveSessionNow()
 	a.toast("已载入客户订单示例")
