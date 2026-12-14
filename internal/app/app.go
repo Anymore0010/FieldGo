@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Anymore0010/FieldGo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/store"
 )
 
 const (
@@ -86,6 +87,9 @@ type App struct {
 // New prepares an empty first screen. The last source table is restored by
 // restoreSession after the first view is built.
 func New() *App {
+	// Bump the flat v1 files into projects/, library/rules/ and runs/ before
+	// anything reads them.
+	_ = store.Migrate()
 	st := loadSettings()
 	a := &App{
 		table:         ui.NewSignal[*converter.Table](nil),
@@ -414,6 +418,11 @@ func (a *App) ChooseExport() {
 	rules := a.snapshotRules()
 	defaultPath := defaultExportPath(t)
 	parent := a.win
+	inputs := append([]string(nil), a.sourcePaths...)
+	if len(inputs) == 0 && t.Path != "" {
+		inputs = []string{t.Path}
+	}
+	started := time.Now()
 	a.busy.Set(true)
 	go func() {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
@@ -444,6 +453,19 @@ func (a *App) ChooseExport() {
 		}
 		runner := converter.Compile(t.Fields, rules)
 		_, issues, err := converter.Save(path, runner, t.Rows)
+		run := store.Run{
+			Project:    store.DefaultProjectID,
+			Tool:       "table",
+			Status:     "ok",
+			StartedAt:  started,
+			FinishedAt: time.Now(),
+			Items:      []store.RunItem{{Inputs: inputs, Output: path, Rows: len(t.Rows), Issues: issues}},
+		}
+		if err != nil {
+			run.Status = "failed"
+			run.Items[0].Error = err.Error()
+		}
+		_ = store.SaveRun(run)
 		a.c.Post(func() {
 			a.busy.Set(false)
 			if err != nil {

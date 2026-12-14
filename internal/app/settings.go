@@ -1,62 +1,30 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
-)
 
-// settings is the small part of the app's preferences that lives in app data.
-type settings struct {
-	Zoom       float64 `json:"zoom"`
-	Appearance string  `json:"appearance,omitempty"`
-}
+	"github.com/Anymore0010/FieldGo/internal/store"
+)
 
 const (
 	zoomMin = 50.0
 	zoomMax = 200.0
 )
 
-// dataDir is the per-user application data directory. It is the same
-// directory MyGo uses for PathUserData.
+// dataDir is the per-user application data directory. The store owns every
+// path inside it.
 func dataDir() (string, error) {
-	if dir := os.Getenv("FIELDGO_DATA_DIR"); dir != "" {
-		return dir, nil
-	}
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, "FieldGo"), nil
+	return store.Root()
 }
 
-func settingsPath() (string, error) {
-	dir, err := dataDir()
+func loadSettings() store.Settings {
+	st, err := store.LoadSettings()
 	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "settings.json"), nil
-}
-
-func loadSettings() settings {
-	st := settings{Zoom: 1, Appearance: "system"}
-	path, err := settingsPath()
-	if err != nil {
-		return st
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return st
-	}
-	if err := json.Unmarshal(data, &st); err != nil {
-		return settings{Zoom: 1}
+		return store.Settings{Schema: store.SettingsSchema, Zoom: 1, Appearance: "system"}
 	}
 	if st.Zoom < zoomMin/100 || st.Zoom > zoomMax/100 {
 		st.Zoom = 1
-	}
-	if st.Appearance != "light" && st.Appearance != "dark" {
-		st.Appearance = "system"
 	}
 	return st
 }
@@ -84,13 +52,6 @@ func appearanceName(i int) string {
 }
 
 func saveSettings(zoomPercent float64, appearance string) error {
-	path, err := settingsPath()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("无法创建应用数据目录：%w", err)
-	}
 	zoom := zoomPercent / 100
 	if zoom < zoomMin/100 {
 		zoom = zoomMin / 100
@@ -101,17 +62,8 @@ func saveSettings(zoomPercent float64, appearance string) error {
 	if appearance != "light" && appearance != "dark" {
 		appearance = "system"
 	}
-	data, err := json.MarshalIndent(settings{Zoom: zoom, Appearance: appearance}, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
+	if err := store.SaveSettings(store.Settings{Zoom: zoom, Appearance: appearance}); err != nil {
+		return fmt.Errorf("无法保存设置：%w", err)
 	}
 	return nil
 }

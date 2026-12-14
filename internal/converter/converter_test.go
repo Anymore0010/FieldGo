@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testTable() *Table {
@@ -150,11 +151,47 @@ func TestRuleSetRoundtrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Version != 1 || got.Name != "测试规则" || len(got.Rules) != 2 {
+	if got.Schema != RuleSetSchema || got.ID != "rules" || got.Name != "测试规则" || len(got.Rules) != 2 {
 		t.Fatalf("set = %+v", got)
+	}
+	if got.CreatedAt.IsZero() || got.UpdatedAt.IsZero() || len(got.SourceFields) == 0 {
+		t.Fatalf("metadata = %+v", got)
+	}
+	if issues := got.Validate(); len(issues) != 0 {
+		t.Fatalf("validation = %+v", issues)
 	}
 	if got.Rules[1].Params.CompareExpr != "{a}:{b} == x" {
 		t.Fatalf("params = %+v", got.Rules[1].Params)
+	}
+}
+
+func TestLegacyRuleSetMigrates(t *testing.T) {
+	legacy := []byte(`{"app":"fieldgo","version":1,"name":"旧规则","saved_at":"2026-12-13T16:00:00+08:00","rules":[{"id":"a","target":"结果","transform":"constant","params":{"constant":"x"}}]}`)
+	set, err := ParseRuleSet(legacy, "fallback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if set.Schema != RuleSetSchema || set.Name != "旧规则" || set.ID != "" {
+		t.Fatalf("set = %+v", set)
+	}
+	if !set.UpdatedAt.Equal(time.Date(2026, 12, 13, 16, 0, 0, 0, time.FixedZone("", 8*3600))) {
+		t.Fatalf("saved_at lost: %v", set.UpdatedAt)
+	}
+	if _, err := ParseRuleSet([]byte(`{"schema":"other/rules@1","rules":[]}`), ""); err == nil {
+		t.Fatal("unknown schema accepted")
+	}
+}
+
+func TestRuleSetValidationFindsDuplicateTargets(t *testing.T) {
+	set := RuleSet{Name: "x", Rules: []Rule{
+		{ID: "a", Target: "重复"},
+		{ID: "b", Target: "重复"},
+		{ID: "", Target: "", Transform: "unknown"},
+	}}
+	set.SourceFields = ReferencedFields(set.Rules)
+	issues := set.Validate()
+	if len(issues) < 4 {
+		t.Fatalf("issues = %+v", issues)
 	}
 }
 

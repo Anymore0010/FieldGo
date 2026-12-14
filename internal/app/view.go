@@ -1927,7 +1927,7 @@ func (a *App) settingsInterface() {
 func (a *App) settingsData() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Text("数据目录").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-		ui.Text("编辑用户规则后会自动保存到 rules/，每套规则一个 JSON 文件；内置「全链路表格转换」随应用提供，不会被覆盖。源表不会被复制，仍从原文件读取。").Style(hintStyle)
+		ui.Text("编辑用户规则后会自动保存到 library/rules/，每套规则一个版本化 JSON；项目保存在 projects/，每次导出写入 runs/。内置「全链路表格转换」随应用提供，不会被覆盖。源表不会被复制，仍从原文件读取。").Style(hintStyle)
 		ui.Divider()
 		ui.Text("存储位置").Style(s.FontSize(12), s.FontWeight(s.Semibold))
 		dir, err := dataDir()
@@ -1958,12 +1958,12 @@ func (a *App) settingsData() {
 				m.Item("导入规则…").OnClick(a.ImportRules)
 				m.Item("导出当前规则…").OnClick(a.ExportRules)
 				m.Separator()
-				m.Item("规则保存在 rules/，每套一个文件").Disabled(true)
+				m.Item("规则保存在 library/rules/，每套一个文件").Disabled(true)
 			})
 		})
 		ui.Divider()
 		ui.Text("文件结构").Style(s.FontSize(12), s.FontWeight(s.Semibold))
-		ui.Text("settings.json  外观与界面缩放\nsession.json   上次打开的源表与当前规则\nrules/         用户保存的转换规则").Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+		ui.Text("app.json         外观与界面缩放\nworkspace.json   当前项目与页签\nprojects/        批处理项目，每个项目一个 JSON\nlibrary/rules/   可复用的规则集\nruns/            导出运行记录").Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		ui.Text("导入的规则会保存为与自建规则相同的用户规则，可重命名、编辑、导出；内置预设不会被覆盖。").Style(mutedStyle)
 	})
 }
@@ -1971,7 +1971,7 @@ func (a *App) settingsData() {
 func (a *App) settingsAbout() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Text("FieldGo "+appVersion).Style(s.FontSize(15), s.FontWeight(s.Semibold))
-		ui.Text("从已有源表生成一张新表：选择源字段、定义转换规则、预览并导出。").Style(hintStyle)
+		ui.Text("表格批处理工具集：当前工具为「表格转换」，按项目组织源表、规则与运行记录。").Style(hintStyle)
 		ui.Divider()
 		ui.Text("支持格式：xlsx、xls、csv、tsv、txt、jsonl").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		ui.Text("MyGo 原生界面 · 本地转换，不上传数据").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))

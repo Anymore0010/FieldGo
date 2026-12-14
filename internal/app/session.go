@@ -1,16 +1,15 @@
 package app
 
 import (
-	"encoding/json"
+	"fmt"
 
 	"github.com/Anymore0010/FieldGo/internal/converter"
-	"os"
-	"path/filepath"
+	"github.com/Anymore0010/FieldGo/internal/store"
 )
 
-// sessionState is the small amount of workspace state restored on the next
-// launch. File data itself is not copied into app data; source paths are
-// reopened and merged again.
+// sessionState is the workspace state restored on the next launch. The source
+// files themselves are never copied into app data; the project reopens their
+// paths and the rules are resolved from the library.
 type sessionState struct {
 	Sources []string `json:"sources,omitempty"`
 	Sample  string   `json:"sample,omitempty"`
@@ -19,26 +18,23 @@ type sessionState struct {
 	RuleID  string   `json:"ruleId,omitempty"`
 }
 
-func sessionPath() (string, error) {
-	dir, err := dataDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "session.json"), nil
-}
-
+// loadSession reads the active project and the window state that goes with it.
 func loadSession() sessionState {
 	var s sessionState
-	path, err := sessionPath()
+	ws, err := store.LoadWorkspace()
 	if err != nil {
 		return s
 	}
-	data, err := os.ReadFile(path)
+	p, err := store.LoadProject(ws.ActiveProject)
 	if err != nil {
-		return s
+		return sessionState{Tab: ws.Tab, Sample: ws.Sample}
 	}
-	if err := json.Unmarshal(data, &s); err != nil {
-		return sessionState{}
+	s = sessionState{
+		Sources: p.Inputs,
+		Sample:  ws.Sample,
+		Tab:     ws.Tab,
+		Merge:   p.Merge,
+		RuleID:  p.RuleSet,
 	}
 	if s.Tab < 0 || s.Tab > 1 {
 		s.Tab = 0
@@ -56,25 +52,30 @@ func loadSession() sessionState {
 	return s
 }
 
+// saveSession writes the active project first, then the workspace that points
+// at it, so a partially written launch never loses the project.
 func saveSession(s sessionState) error {
-	path, err := sessionPath()
+	p, err := store.LoadProject(store.DefaultProjectID)
 	if err != nil {
-		return err
+		p = store.Project{ID: store.DefaultProjectID, Tool: "table"}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	p.Tool = "table"
+	if p.Name == "" || p.Name == "未命名批次" {
+		p.Name = "表格转换"
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
+	p.Inputs = append([]string(nil), s.Sources...)
+	p.Merge = s.Merge
+	p.RuleSet = s.RuleID
+	if err := store.SaveProject(p); err != nil {
+		return fmt.Errorf("无法保存项目：%w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
+	ws := store.Workspace{
+		ActiveProject: store.DefaultProjectID,
+		Tab:           s.Tab,
+		Sample:        s.Sample,
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
+	if err := store.SaveWorkspace(ws); err != nil {
+		return fmt.Errorf("无法保存工作区：%w", err)
 	}
 	return nil
 }

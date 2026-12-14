@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Anymore0010/FieldGo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/store"
 )
 
 const (
@@ -28,11 +29,7 @@ type userRuleInfo struct {
 }
 
 func ruleDir() (string, error) {
-	dir, err := dataDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "rules"), nil
+	return store.RuleDir()
 }
 
 func builtinRuleSet() (*converter.RuleSet, error) {
@@ -79,14 +76,7 @@ func listUserRules() []userRuleInfo {
 }
 
 func ruleFilePath(id string) (string, error) {
-	if id == "" || filepath.Base(id) != id || strings.ContainsAny(id, `/\\`) {
-		return "", fmt.Errorf("无效的规则标识")
-	}
-	dir, err := ruleDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, id+".json"), nil
+	return store.RulePath(id)
 }
 
 func loadUserRule(id string) (*converter.RuleSet, error) {
