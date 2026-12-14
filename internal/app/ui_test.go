@@ -1131,6 +1131,81 @@ func TestDragJSONFieldReorder(t *testing.T) {
 	}
 }
 
+func TestNewFieldDragReordersRules(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	models := a.rules.Peek()
+	if len(models) < 2 {
+		t.Fatalf("rules = %d", len(models))
+	}
+	second := models[1].target.Peek()
+	first := models[0].target.Peek()
+	src, ok := tt.Find("新表字段 " + second)
+	if !ok {
+		t.Fatalf("second field row missing: %v", tt.Texts())
+	}
+	dst, ok := tt.Find("新表字段 " + first)
+	if !ok {
+		t.Fatal("first field row missing")
+	}
+	start := src.Center()
+	tt.PressButton(start, 0, 1)
+	tt.MoveTo(ui.Point{X: start.X + 3, Y: start.Y + 3})
+	tt.Frame()
+	tt.MoveTo(ui.Point{X: dst.Center().X, Y: dst.Y + 2})
+	tt.Frame()
+	if got := a.snapshotRules(); got[0].Target != second {
+		t.Fatalf("field drag order = %v, %v", got[0].Target, got[1].Target)
+	}
+	tt.ReleaseButton(ui.Point{X: dst.Center().X, Y: dst.Y + 2}, 0)
+	tt.Frame()
+	if got := a.snapshotRules(); got[0].Target != second {
+		t.Fatalf("field order after release = %v", got[0].Target)
+	}
+}
+
+func TestJSONFieldDeleteAndOptionsRow(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	var m *RuleModel
+	for _, r := range a.rules.Peek() {
+		if r.isJSON() && len(r.jsonFields.Peek()) > 0 {
+			m = r
+			break
+		}
+	}
+	if m == nil {
+		t.Fatal("no json rule")
+	}
+	field := m.jsonFields.Peek()[0]
+	tt := ui.NewTester(a.View, 1400, 1800)
+	tt.Frame()
+	indent, ok := tt.Find("JSON 缩进")
+	if !ok {
+		t.Fatal("json indent missing")
+	}
+	parse, ok := tt.Find("解析嵌套 JSON")
+	if !ok {
+		t.Fatal("parse checkbox missing")
+	}
+	if d := indent.Center().Y - parse.Center().Y; d > 2 || d < -2 {
+		t.Fatalf("json options are not on one row: %v vs %v", indent, parse)
+	}
+	if err := tt.Click("删除 JSON 字段 " + field); err != nil {
+		t.Fatalf("delete json field: %v", err)
+	}
+	tt.Frame()
+	if fieldIndex(m.jsonFields.Peek(), field) >= 0 {
+		t.Fatalf("json field %q not removed: %v", field, m.jsonFields.Peek())
+	}
+}
+
 func TestRuleTargetKeepsTypingWithCardDrag(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()

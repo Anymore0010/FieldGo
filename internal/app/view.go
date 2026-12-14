@@ -745,36 +745,41 @@ func (a *App) newFieldsPanel() {
 			ui.Text("点击字段，定位对应规则").Style(hintStyle)
 		})
 		ui.ScrollView().Style(s.Padding(8), s.Gap(1), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.DynamicOn(func() string {
-				return fmt.Sprintf("%d|%s", a.layout.Get(), a.newQuery.Get())
-			}, func(_ string) {
-				a.newFieldList()
-			})
+			a.newFieldList()
 		})
 	})
 }
 
 func (a *App) newFieldList() {
-	all := a.rules.Peek()
-	q := strings.ToLower(strings.TrimSpace(a.newQuery.Peek()))
-	var items []*RuleModel
-	for _, m := range all {
-		name := strings.ToLower(strings.ReplaceAll(m.target.Peek(), "\n", " "))
-		typ := strings.ToLower(newFieldTypeLabel(m))
-		if q != "" && !strings.Contains(name, q) && !strings.Contains(typ, q) && !strings.Contains(fmt.Sprint(m.pos+1), q) {
-			continue
-		}
-		items = append(items, m)
-	}
-	if len(items) == 0 {
+	ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
+		ui.Show(func() bool { return a.newFieldMatches(m) }, func() {
+			a.newFieldRow(m)
+		})
+	})
+	ui.Show(func() bool { return !a.newFieldAnyMatch() }, func() {
 		ui.Box().Style(s.Padding(18), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text("没有匹配的字段").Style(hintStyle)
 		})
-		return
-	}
-	ui.For(items, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
-		a.newFieldRow(m)
 	})
+}
+
+func (a *App) newFieldMatches(m *RuleModel) bool {
+	q := strings.ToLower(strings.TrimSpace(a.newQuery.Peek()))
+	if q == "" {
+		return true
+	}
+	name := strings.ToLower(strings.ReplaceAll(m.target.Peek(), "\n", " "))
+	typ := strings.ToLower(newFieldTypeLabel(m))
+	return strings.Contains(name, q) || strings.Contains(typ, q) || strings.Contains(fmt.Sprint(m.pos+1), q)
+}
+
+func (a *App) newFieldAnyMatch() bool {
+	for _, m := range a.rules.Peek() {
+		if a.newFieldMatches(m) {
+			return true
+		}
+	}
+	return false
 }
 
 func newFieldTypeLabel(m *RuleModel) string {
@@ -820,11 +825,15 @@ func (a *App) newFieldRow(m *RuleModel) {
 		label = "未命名"
 	}
 	display := strings.ReplaceAll(label, "\n", " ")
-	ui.Button("").Label("新表字段 " + display).Style(
+	var row ui.Element
+	row = ui.Button("").Label("新表字段 " + display).Style(
 		s.Width(s.Fill), s.Padding(6, 8), s.Gap(8), s.Radius(5),
 		s.Background(s.Palette.Surface), s.BorderWidth(0),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 	).Style(s.Dynamic(func() s.Attr {
+		if m.dragOver.Get() {
+			return s.Of(s.Background(s.Palette.Selection), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
+		}
 		if active() {
 			return s.Of(s.Background(s.Palette.Selection))
 		}
@@ -835,7 +844,32 @@ func (a *App) newFieldRow(m *RuleModel) {
 	}).ContextMenu(func(menu *ui.Menu) {
 		menu.Item("在上方添加列").OnClick(func() { a.AddRuleNear(m.id, true) })
 		menu.Item("在下方添加列").OnClick(func() { a.AddRuleNear(m.id, false) })
-	}).Tooltip(func() string {
+	})
+	row = row.Drag(ruleDrag{m.id}).OnDragging(func(on bool) {
+		if on {
+			a.ruleDragging = true
+		} else if a.ruleDragging {
+			a.finishRuleDrag()
+		}
+	})
+	row.OnDrop(func(v ruleDrag, at ui.Point) {
+		if v.id != m.id {
+			r := row.Bounds()
+			a.moveRuleLive(v.id, m.id, at.Y < r.Center().Y)
+		}
+		if a.ruleDragging {
+			a.finishRuleDrag()
+		}
+	}).OnDragMove(func(v ruleDrag, at ui.Point) {
+		if v.id == m.id {
+			return
+		}
+		r := row.Bounds()
+		a.moveRuleLive(v.id, m.id, at.Y < r.Center().Y)
+	}).OnDragOver(func(v ruleDrag, over bool) {
+		m.dragOver.Set(over)
+	})
+	row.Tooltip(func() string {
 		return fmt.Sprintf("%s · 第 %d 个输出 · %s（右键添加列）", label, m.pos+1, newFieldTypeLabel(m))
 	}).Children(func() {
 		ui.Box().Style(
@@ -1213,21 +1247,27 @@ func (a *App) ruleCardBody(m *RuleModel) {
 		m.dragOver.Set(over)
 	})
 	card.Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Height(16)).Children(func() {
 			ui.Box().Label(func() string {
 				a.layout.Get()
 				return fmt.Sprintf("拖动第 %d 条规则", m.pos+1)
 			}).Tooltip("拖动排序").Style(
-				s.Width(16), s.Height(24), s.Radius(4),
+				s.Width(14), s.Height(16), s.Radius(4),
 				s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorGrab),
 				s.Hover(s.Background(s.Palette.Surface)),
 			).Children(func() {
-				ui.Icon(iconGrip).Style(s.Width(12), s.Height(14), s.TextColor(s.Palette.TextMuted))
+				ui.Icon(iconGrip).Style(s.Width(10), s.Height(12), s.TextColor(s.Palette.TextMuted))
 			})
 			ui.Text(func() string {
 				a.layout.Get()
 				return fmt.Sprintf("%02d", m.pos+1)
-			}).Style(monoStyle, s.TextColor(s.Palette.TextMuted), s.Width(20))
+			}).Style(monoStyle, s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Width(18))
+			ui.Spacer()
+			ui.Button("").Label("删除规则").Style(iconBtnStyle).OnClick(func() { a.DeleteRule(m.id) }).Tooltip("删除规则").Children(func() {
+				ui.Icon(iconTrash).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Show(m.isJSON, func() {
 				a.jsonFieldSelector(m, names)
 			}, func() {
@@ -1244,15 +1284,12 @@ func (a *App) ruleCardBody(m *RuleModel) {
 			ti := ui.TextInput(m.target)
 			ti.Placeholder("输出列名")
 			ti.Label("输出列名")
-			ti.Style(inputStyle, s.Grow(1), s.MinWidth(70))
+			ti.Style(inputStyle, s.Grow(1), s.MinWidth(80))
 			ti.OnChange(func() {
 				m.autoTarget = false
 				a.layoutChanged()
 			})
 			m.targetEl = ti
-			ui.Button("").Label("删除规则").Style(iconBtnStyle).OnClick(func() { a.DeleteRule(m.id) }).Tooltip("删除规则").Children(func() {
-				ui.Icon(iconTrash).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
-			})
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text("转换规则").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
@@ -1266,12 +1303,12 @@ func (a *App) ruleCardBody(m *RuleModel) {
 			})
 		})
 		ui.Show(m.isJSON, func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				ui.Text("JSON").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-				ui.Text("缩进").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("JSON 缩进").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 				ui.SelectNamed(m.jsonIndent, []string{"2", "4"}, func(v string) string {
 					return v + " 空格"
-				}).Label("JSON 缩进").Style(inputStyle, s.Width(96)).OnChange(func() { a.cellsChanged() })
+				}).Label("JSON 缩进").Style(inputStyle, s.Width(88)).OnChange(func() { a.cellsChanged() })
+				ui.Spacer()
 				ui.Checkbox(m.parseJSON, "解析嵌套 JSON").Style(s.FontSize(11.5)).OnChange(func() { a.cellsChanged() })
 			})
 			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
@@ -1696,6 +1733,11 @@ func (a *App) jsonFieldRowBody(m *RuleModel, name string, dragging *ui.Signal[bo
 		ti.OnChange(func() {
 			m.jsonKeys[name] = strings.TrimSpace(key.Get())
 			a.cellsChanged()
+		})
+		ui.Button("").Label("删除 JSON 字段 " + name).Style(iconBtnStyle).Tooltip("从 JSON 中移除该字段").OnClick(func() {
+			a.toggleJSONField(m, name)
+		}).Children(func() {
+			ui.Icon(iconTrash).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }
