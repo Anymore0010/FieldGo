@@ -63,7 +63,7 @@ func TestRuleMenuAndSettings(t *testing.T) {
 	if !tt.HasText("外观") || !tt.HasText("跟随系统") || !tt.HasText("深色") {
 		t.Fatalf("settings texts: %v", tt.Texts())
 	}
-	a.settingsPage.Set(1)
+	a.settingsPage.Set(0)
 	tt.Frame()
 	if !tt.HasText("界面缩放（50 – 200）") {
 		t.Fatalf("interface page missing: %v", tt.Texts())
@@ -137,7 +137,7 @@ func TestSettingsFitsNarrow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, name := range []string{"外观", "界面", "完成"} {
+	for _, name := range []string{"外观", "数据目录", "关于", "完成"} {
 		r, ok := tt.Find(name)
 		if !ok {
 			t.Fatalf("%s missing", name)
@@ -146,14 +146,11 @@ func TestSettingsFitsNarrow(t *testing.T) {
 			t.Errorf("%s at %v exceeds viewport", name, r)
 		}
 	}
-	a.settingsPage.Set(1)
-	tt.Frame()
-	r, ok := tt.Find("界面缩放（50 – 200）")
-	if !ok {
-		t.Fatalf("界面缩放 missing")
+	if _, ok := tt.Find("界面"); ok {
+		t.Fatal("界面 should be merged into 外观")
 	}
-	if r.X < -1 || r.X+r.W > 361 || r.Y < -1 || r.Y+r.H > 501 {
-		t.Errorf("界面缩放 at %v exceeds viewport", r)
+	if !tt.HasText("界面缩放（50 – 200）") {
+		t.Fatal("zoom controls should live on the 外观 page")
 	}
 }
 
@@ -1036,7 +1033,7 @@ func TestSettingsDataPage(t *testing.T) {
 	if err := tt.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
-	a.settingsPage.Set(2)
+	a.settingsPage.Set(1)
 	tt.Frame()
 	for _, want := range []string{"数据目录", "工具数据", "tools/table-convert/", "workspace.json", "projects/", "rules/", "runs/", "打开工具目录", "app.json"} {
 		if !tt.HasText(want) {
@@ -1101,6 +1098,44 @@ func TestSaveAndRenameUserRule(t *testing.T) {
 	list = listUserRules(store.ConvertTool)
 	if len(list) != 1 || list[0].Name != "重命名规则" || a.ruleName != "重命名规则" {
 		t.Fatalf("renamed library = %+v active=%q", list, a.ruleName)
+	}
+}
+
+func TestRuleGraphFlip(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	tt.Advance(80 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("规则图谱"); err != nil {
+		t.Fatalf("open graph: %v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if !a.ruleGraph.Peek() {
+		t.Fatal("graph mode did not turn on")
+	}
+	if _, ok := tt.Find("图谱源字段 订单号"); !ok {
+		t.Fatalf("graph source node missing: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("图谱输出列 订单号"); !ok {
+		t.Fatal("graph output node missing")
+	}
+	if _, ok := tt.Find("拖动第 1 条规则"); ok {
+		t.Fatal("rule cards should be flipped away")
+	}
+	if err := tt.Click("规则图谱"); err != nil {
+		t.Fatalf("close graph: %v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if a.ruleGraph.Peek() {
+		t.Fatal("graph mode did not turn off")
+	}
+	if _, ok := tt.Find("拖动第 1 条规则"); !ok {
+		t.Fatal("rule cards did not return")
 	}
 }
 
@@ -1464,7 +1499,7 @@ func TestZoomBubbleShowsOnHover(t *testing.T) {
 	if err := tt.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
-	a.settingsPage.Set(1)
+	a.settingsPage.Set(0)
 	a.zoomPercent.Set(137)
 	tt.Frame()
 	if err := tt.Hover("缩放比例"); err != nil {

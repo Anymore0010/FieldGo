@@ -157,6 +157,7 @@ func transformOptions(current string) []string {
 // View builds the window. It runs once; signals update the pieces that change.
 func (a *App) View() {
 	a.c = ui.Current()
+	a.ruleFlip = ui.NewAnimated(0, ui.Smooth)
 	a.c.SetZoom(float32(a.zoomPercent.Peek() / 100))
 	a.collapseAlpha = ui.AnimateTo(func() float32 {
 		if a.collapsed.Get() {
@@ -1211,28 +1212,178 @@ func (a *App) rulesPanel() {
 		ui.Row().Style(panelHeadStyle, s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Text("转换规则").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.NoWrap(true))
 			a.countBadge(func() int { return len(a.rules.Get()) })
+			ui.Button("").Label("规则图谱").Style(miniIconBtnStyle).Tooltip(func() string {
+				if a.ruleGraph.Get() {
+					return "返回规则列表"
+				}
+				return "查看规则图谱"
+			}).Style(s.Dynamic(func() s.Attr {
+				if a.ruleGraph.Get() {
+					return s.Of(s.Background(s.Palette.Selection))
+				}
+				return s.Of()
+			})).OnClick(a.ToggleRuleGraph).Children(func() {
+				ui.Icon(iconGraph).Style(s.Width(13), s.Height(13)).Style(s.Dynamic(func() s.Attr {
+					if a.ruleGraph.Get() {
+						return s.Of(s.TextColor(s.Palette.Accent))
+					}
+					return s.Of(s.TextColor(s.Palette.TextMuted))
+				}))
+			})
 			ui.Spacer()
 			ui.MenuButton("规则", a.ruleMenu).Disabled(a.busy).Style(panelActionStyle)
-			ui.Button("").Label("规则图谱").Style(panelActionStyle).Tooltip("规则图谱（即将支持）").Children(func() {
-				ui.Icon(iconGraph).Style(s.Width(13), s.Height(13))
-			})
 			ui.Button("").Label("新增列").Style(panelActionStyle).Tooltip("新增一个空值输出列").OnClick(a.AddRule).Children(func() {
 				ui.Icon(iconPlus).Style(s.Width(13), s.Height(13))
 				ui.Text("新增列")
 			})
 		})
-		ui.ScrollView().Style(s.Padding(10), s.Gap(10), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
-				a.ruleCard(m)
-			})
-			ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
-				ui.Box().Style(s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-						ui.Text("还没有转换规则").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
-						ui.Text("点右上角「新增列」，再从源字段中选择数据").Style(hintStyle)
+		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Position(s.Relative), s.Overflow(s.Clip)).Children(func() {
+			ui.Show(func() bool { return a.ruleFlip.Get() < 90 }, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).Style(ui.LivePose(func() s.Transform {
+					return s.Transform{
+						RotateY: a.ruleFlip.Get(), Perspective: 1000,
+						OriginX: s.Frac(0.5), OriginY: s.Frac(0.5),
+					}
+				})).Children(func() {
+					ui.ScrollView().Style(s.Padding(10), s.Gap(10), s.Grow(1), s.MinHeight(0)).Children(func() {
+						ui.For(a.rules, func(m *RuleModel) string { return m.id }, func(m *RuleModel) {
+							a.ruleCard(m)
+						})
+						ui.Show(func() bool { return len(a.rules.Get()) == 0 }, func() {
+							ui.Box().Style(s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Column().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+									ui.Text("还没有转换规则").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+									ui.Text("点右上角「新增列」，再从源字段中选择数据").Style(hintStyle)
+								})
+							})
+						})
 					})
 				})
+			}, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).Style(ui.LivePose(func() s.Transform {
+					return s.Transform{
+						RotateY: a.ruleFlip.Get() - 180, Perspective: 1000,
+						OriginX: s.Frac(0.5), OriginY: s.Frac(0.5),
+					}
+				})).Children(func() {
+					a.ruleGraphPanel()
+				})
 			})
+		})
+	})
+}
+
+func (a *App) ruleGraphPanel() {
+	ui.DynamicOn(func() string {
+		return fmt.Sprintf("%d|%s", int(a.rulesWidth()), a.ruleGraphKey())
+	}, func(_ string) {
+		a.ruleGraphBody()
+	})
+}
+
+func (a *App) ruleGraphKey() string {
+	var b strings.Builder
+	for _, m := range a.rules.Peek() {
+		r := m.toConverter()
+		b.WriteString(r.Target)
+		b.WriteByte(0x1f)
+		for _, f := range converter.ReferencedFields([]converter.Rule{r}) {
+			b.WriteString(f)
+			b.WriteByte(0x1e)
+		}
+		b.WriteByte(0x1d)
+	}
+	return b.String()
+}
+
+type graphEdge struct{ from, to int }
+
+func (a *App) ruleGraphBody() {
+	rules := a.snapshotRules()
+	if len(rules) == 0 {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text("还没有转换规则").Style(hintStyle)
+		})
+		return
+	}
+	var fields []string
+	fieldIdx := map[string]int{}
+	var edges []graphEdge
+	targets := make([]string, len(rules))
+	for ri, r := range rules {
+		targets[ri] = strings.TrimSpace(strings.ReplaceAll(r.Target, "\n", " "))
+		if targets[ri] == "" {
+			targets[ri] = "未命名"
+		}
+		for _, f := range converter.ReferencedFields([]converter.Rule{r}) {
+			idx, ok := fieldIdx[f]
+			if !ok {
+				idx = len(fields)
+				fieldIdx[f] = idx
+				fields = append(fields, f)
+			}
+			edges = append(edges, graphEdge{from: idx, to: ri})
+		}
+	}
+	w := a.rulesWidth() - 20
+	if w < 240 {
+		w = 240
+	}
+	const rowH float32 = 28
+	const top float32 = 24
+	rows := len(rules)
+	if len(fields) > rows {
+		rows = len(fields)
+	}
+	h := top + float32(rows)*rowH + 12
+	if h < 80 {
+		h = 80
+	}
+	colW := (w - 48) / 2
+	if colW < 76 {
+		colW = 76
+	}
+	var paths strings.Builder
+	x1, x2 := float32(colW), w-float32(colW)
+	for _, e := range edges {
+		y1 := top + float32(e.from)*rowH + rowH/2
+		y2 := top + float32(e.to)*rowH + rowH/2
+		c := (x2 - x1) * 0.45
+		fmt.Fprintf(&paths, `<path d="M%.1f %.1f C%.1f %.1f %.1f %.1f %.1f %.1f" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.55"/><circle cx="%.1f" cy="%.1f" r="2" fill="currentColor"/>`, x1, y1, x1+c, y1, x2-c, y2, x2, y2, x1, y1)
+	}
+	svg := ui.MustParseSVG([]byte(fmt.Sprintf(
+		`<svg width="%g" height="%g" viewBox="0 0 %g %g" fill="none" stroke-linecap="round">%s</svg>`,
+		w, h, w, h, paths.String(),
+	)))
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10), s.Overflow(s.Scroll)).Children(func() {
+		ui.Box().Style(s.Width(w), s.Height(h), s.Position(s.Relative)).Children(func() {
+			ui.Text("源表字段").Style(s.Position(s.Absolute), s.Left(0), s.Top(2), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			ui.Text("新表字段").Style(s.Position(s.Absolute), s.Left(w-colW), s.Top(2), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			ui.Icon(svg).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(w), s.Height(h), s.TextColor(s.Palette.Accent))
+			if len(fields) == 0 {
+				ui.Text("当前规则没有引用源字段").Style(s.Position(s.Absolute), s.Left(colW+8), s.Top(top+8), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+			}
+			for i, f := range fields {
+				name := strings.ReplaceAll(f, "\n", " ")
+				ui.Box().Label("图谱源字段 "+name).Tooltip(f).Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(top+float32(i)*rowH+2),
+					s.Width(colW), s.Height(22), s.Padding(0, 6), s.Radius(5),
+					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.Align(s.Center), s.Overflow(s.Clip),
+				).Children(func() {
+					ui.Text(name).Style(s.FontSize(10.5), s.SingleLine(true))
+				})
+			}
+			for j, target := range targets {
+				ui.Box().Label("图谱输出列 "+target).Tooltip(rules[j].Target).Style(
+					s.Position(s.Absolute), s.Left(w-colW), s.Top(top+float32(j)*rowH+2),
+					s.Width(colW), s.Height(22), s.Padding(0, 6), s.Radius(5),
+					s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Accent),
+					s.Align(s.Center), s.Overflow(s.Clip),
+				).Children(func() {
+					ui.Text(target).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.SingleLine(true))
+				})
+			}
 		})
 	})
 }
@@ -2210,15 +2361,14 @@ func (a *App) settingsDialog() {
 			).Children(func() {
 				ui.Text("设置").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.Padding(4, 8, 10, 8))
 				a.settingsNavItem(0, "外观", iconSun)
-				a.settingsNavItem(1, "界面", iconGear)
-				a.settingsNavItem(2, "数据目录", iconOpen)
-				a.settingsNavItem(3, "关于", iconHelp)
+				a.settingsNavItem(1, "数据目录", iconOpen)
+				a.settingsNavItem(2, "关于", iconHelp)
 				ui.Spacer()
 				ui.Text("FieldGo "+appVersion).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Padding(4, 8))
 			})
 			ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Padding(18, 18, 14, 18), s.Gap(10)).Children(func() {
 				ui.Text(func() string {
-					return []string{"外观", "界面", "数据目录", "关于"}[a.settingsPage.Get()]
+					return []string{"外观", "数据目录", "关于"}[a.settingsPage.Get()]
 				}).Style(s.FontSize(18), s.FontWeight(s.Semibold))
 				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 					ui.DynamicOn(a.settingsPage.Get, func(_ int) {
@@ -2226,8 +2376,6 @@ func (a *App) settingsDialog() {
 						case 0:
 							a.settingsAppearance()
 						case 1:
-							a.settingsInterface()
-						case 2:
 							a.settingsData()
 						default:
 							a.settingsAbout()
@@ -2280,10 +2428,12 @@ func (a *App) settingsAppearance() {
 		ui.Text(func() string {
 			return []string{"跟随系统", "浅色", "深色"}[a.appearance.Get()]
 		}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Divider()
+		a.settingsZoom()
 	})
 }
 
-func (a *App) settingsInterface() {
+func (a *App) settingsZoom() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Text("界面缩放（50 – 200）").Style(s.FontSize(13), s.FontWeight(s.Semibold))
 		ui.Text("拖动滑块或选择下方比例，缩放会立即应用到整个窗口。").Style(hintStyle)

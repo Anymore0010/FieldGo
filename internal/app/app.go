@@ -94,6 +94,8 @@ type App struct {
 	columnNameValue *ui.Signal[string]
 	columnNameRule  string
 	ruleDeleteOpen  *ui.Signal[bool]
+	ruleGraph       *ui.Signal[bool]
+	ruleFlip        *ui.Animated
 	ruleDeleteID    string
 	ruleDeleteName  string
 }
@@ -131,6 +133,7 @@ func New() *App {
 		ruleNameValue: ui.NewSignal(""),
 		columnNameOpen:  ui.NewSignal(false),
 		ruleDeleteOpen:  ui.NewSignal(false),
+		ruleGraph:       ui.NewSignal(false),
 		columnNameValue: ui.NewSignal(""),
 		vw:            ui.NewSignal(float32(0)),
 		vh:            ui.NewSignal(float32(0)),
@@ -815,6 +818,19 @@ func (a *App) openColumnNameEditor(m *RuleModel) {
 	a.columnNameRule = m.id
 	a.columnNameValue.Set(m.target.Peek())
 	a.columnNameOpen.Set(true)
+}
+
+func (a *App) ToggleRuleGraph() {
+	on := !a.ruleGraph.Peek()
+	a.ruleGraph.Set(on)
+	if a.ruleFlip == nil {
+		return
+	}
+	target := float32(0)
+	if on {
+		target = 180
+	}
+	a.ruleFlip.Animate(target, ui.Animation{Duration: 320 * time.Millisecond, Ease: ui.EaseInOut})
 }
 
 func (a *App) RequestDeleteCurrentRule() {
