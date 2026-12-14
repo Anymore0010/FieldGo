@@ -15,3 +15,12 @@ Then report the artifacts:
 
 Keep the default target (`windows/amd64`) and keep the installer unless the
 task explicitly says otherwise.
+
+If `build/windows-amd64/FieldGo.exe` is running, MyGo cannot replace that
+directory. Do not kill the user's window; build with
+
+```sh
+go tool mygo build -o build/latest
+```
+
+and report `build/latest/windows-amd64/` instead.
