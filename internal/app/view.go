@@ -391,7 +391,7 @@ func (a *App) titlebar() {
 				return fmt.Sprintf("%d 行 × %d 列", len(t.Rows), len(t.Fields))
 			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 		})
-		ui.Spacer().DragWindow()
+		ui.Spacer().Style(s.Height(s.Fill)).DragWindow()
 		a.titleActions()
 		ui.Row().Style(s.NoShrink(true), s.Height(s.Fill), s.Align(s.Center)).Children(func() {
 			ui.Button("").Label("最小化").Style(winBtnStyle).OnClick(func() {
