@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Anymore0010/FieldGo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/store"
 )
 
 var (
@@ -307,7 +308,7 @@ type fieldgoTool struct {
 }
 
 var fieldgoTools = []fieldgoTool{
-	{ID: "table", Title: "表格转换", Ready: true},
+	{ID: store.ConvertTool, Title: "表格转换", Ready: true},
 }
 
 func (a *App) toolTitle() string {
@@ -1180,7 +1181,7 @@ func (a *App) ruleMenu(m *ui.Menu) {
 	}
 	m.Item(builtin).OnClick(func() { a.applyStoredRule(builtinRuleID) })
 	m.Separator()
-	users := listUserRules()
+	users := listUserRules(a.tool.Peek())
 	if len(users) == 0 {
 		m.Item("还没有自己的规则").Disabled(true)
 	}
@@ -1197,6 +1198,7 @@ func (a *App) ruleMenu(m *ui.Menu) {
 	m.Item("保存当前规则").Disabled(!hasRules).OnClick(a.SaveCurrentRule)
 	m.Item("另存为新规则…").Disabled(!hasRules).OnClick(a.SaveRulesAs)
 	m.Item("重命名当前规则…").Disabled(a.ruleID == "" || a.ruleBuiltin).OnClick(a.RenameCurrentRule)
+	m.Item("删除当前规则…").Disabled(a.ruleID == "" || a.ruleBuiltin).OnClick(a.RequestDeleteCurrentRule)
 	m.Item("导出当前规则…").Disabled(a.busy.Peek()).OnClick(a.ExportRules)
 	m.Item("导入规则…").Disabled(a.busy.Peek()).OnClick(a.ImportRules)
 	m.Separator()
@@ -2124,6 +2126,17 @@ func (a *App) dialogs() {
 			})
 		})
 	})
+	ui.Dialog(a.ruleDeleteOpen, func(panel ui.Element) {
+		panel.Label("删除规则").Style(s.Width(400), s.Padding(18))
+		ui.Column().Style(s.Gap(10)).Children(func() {
+			ui.Text(fmt.Sprintf("删除用户规则「%s」？", a.ruleDeleteName)).Style(s.FontSize(14), s.FontWeight(s.Semibold))
+			ui.Text("规则文件会从当前工具的 rules/ 目录删除，无法撤销；当前会切换到内置预设。").Style(hintStyle)
+			ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
+				ui.Button("取消").Style(s.Height(28)).OnClick(func() { a.ruleDeleteOpen.Set(false) })
+				ui.Button("删除").Style(s.Height(28), s.TextColor(s.Palette.Danger)).OnClick(a.confirmDeleteRule)
+			})
+		})
+	})
 	ui.Dialog(a.columnNameOpen, func(panel ui.Element) {
 		panel.Label("编辑输出列名").Style(s.Width(420), s.Padding(18))
 		ui.Column().Style(s.Gap(10)).Children(func() {
@@ -2314,7 +2327,7 @@ func (a *App) settingsInterface() {
 func (a *App) settingsData() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Text("数据目录").Style(s.FontSize(13), s.FontWeight(s.Semibold))
-		ui.Text("编辑用户规则后会自动保存到 library/rules/，每套规则一个版本化 JSON；项目保存在 projects/，每次导出写入 runs/。内置「全链路表格转换」随应用提供，不会被覆盖。源表不会被复制，仍从原文件读取。").Style(hintStyle)
+		ui.Text("FieldGo 由多个工具组成。每个工具的工作区、项目、规则与运行记录分别保存在 tools/<工具>/ 下；外观与窗口等全局设置保存在 app.json。源表不会被复制，仍从原文件读取。").Style(hintStyle)
 		ui.Divider()
 		ui.Text("存储位置").Style(s.FontSize(12), s.FontWeight(s.Semibold))
 		dir, err := dataDir()
@@ -2323,43 +2336,51 @@ func (a *App) settingsData() {
 		} else {
 			ui.Text(dir).Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		}
-		ui.Text(fmt.Sprintf("我的规则 %d 套 · 内置规则 1 套", len(listUserRules()))).Style(mutedStyle)
-		ui.Text("工具").Style(s.FontSize(12), s.FontWeight(s.Semibold))
-		a.settingsTool("数据目录", "app.json、workspace.json、projects/、runs/", "打开数据目录", func() {
-			if dir, err := dataDir(); err == nil {
-				_ = osMkdirAll(dir)
-				if err := mygo.Shell.OpenPath(dir); err != nil {
-					a.toastError("无法打开文件夹：" + err.Error())
-				}
-			}
-		})
-		a.settingsTool("规则文件夹", "library/rules/，每套规则一个 JSON", "打开规则文件夹", func() {
-			if dir, err := ruleDir(); err == nil {
-				_ = osMkdirAll(dir)
-				if err := mygo.Shell.OpenPath(dir); err != nil {
-					a.toastError("无法打开文件夹：" + err.Error())
-				}
-			}
-		})
+		ui.Text("全局配置  app.json   外观、缩放").Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+		ui.Text("工具数据").Style(s.FontSize(12), s.FontWeight(s.Semibold))
+		for _, tool := range fieldgoTools {
+			a.settingsToolCard(tool)
+		}
+		ui.Text("更多批处理工具将在后续加入，并各自使用独立目录。").Style(mutedStyle)
 		ui.Text("导入 / 导出规则可在「转换规则 → 规则」菜单中操作。").Style(mutedStyle)
-		ui.Divider()
-		ui.Text("文件结构").Style(s.FontSize(12), s.FontWeight(s.Semibold))
-		ui.Text("app.json         外观与界面缩放\nworkspace.json   当前项目与页签\nprojects/        批处理项目，每个项目一个 JSON\nlibrary/rules/   可复用的规则集\nruns/            导出运行记录").Style(s.Font(monoStyleFont()), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
-		ui.Text("导入的规则会保存为与自建规则相同的用户规则，可重命名、编辑、导出；内置预设不会被覆盖。").Style(mutedStyle)
 	})
 }
 
-func (a *App) settingsTool(title, desc, action string, run func()) {
-	ui.Row().Style(
-		s.Width(s.Fill), s.Padding(10, 12), s.Gap(12), s.Align(s.Center),
+func (a *App) settingsToolCard(tool fieldgoTool) {
+	dir, _ := store.ToolDir(tool.ID)
+	ui.Column().Style(
+		s.Width(s.Fill), s.Padding(12, 12, 10, 12), s.Gap(6),
 		s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(7),
 	).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold))
-			ui.Text(desc).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+				ui.Text(tool.Title).Style(s.FontSize(12), s.FontWeight(s.Semibold))
+				ui.Text("tools/"+tool.ID+"/").Style(s.Font(monoStyleFont()), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			})
+			if tool.Ready {
+				ui.Button("打开工具目录").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
+					if dir, err := store.ToolDir(tool.ID); err == nil {
+						_ = osMkdirAll(dir)
+						if err := mygo.Shell.OpenPath(dir); err != nil {
+							a.toastError("无法打开文件夹：" + err.Error())
+						}
+					}
+				})
+			} else {
+				ui.Text("即将加入").Style(mutedStyle)
+			}
 		})
-		ui.Button(action).Style(s.Height(28), s.FontSize(11.5)).OnClick(run)
+		if tool.Ready {
+			ui.Text("workspace.json   当前项目、页签与示例\nprojects/        批处理项目，每个项目一个 JSON\nrules/           可复用的规则集\nruns/            导出运行记录").Style(s.Font(monoStyleFont()), s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+			rules := 0
+			if dir != "" {
+				rules = len(listUserRules(tool.ID))
+			}
+			ui.Text(fmt.Sprintf("规则 %d 套 · 内置预设 1 套", rules)).Style(mutedStyle)
+		} else {
+			ui.Text("该工具的数据目录将在开放后启用。").Style(mutedStyle)
+		}
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Anymore0010/FieldGo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/store"
 )
 
 func clickTab(t *testing.T, tt *ui.Tester, a *App, idx int) {
@@ -525,10 +526,10 @@ func TestFirstRunShowsOpenPrompt(t *testing.T) {
 func TestSessionRoundTrip(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	want := sessionState{Sources: []string{`C:\a.xlsx`, `C:\b.csv`}, Tab: 1, Merge: "rows", RuleID: builtinRuleID}
-	if err := saveSession(want); err != nil {
+	if err := saveSession(store.ConvertTool, want); err != nil {
 		t.Fatal(err)
 	}
-	got := loadSession()
+	got := loadSession(store.ConvertTool)
 	if len(got.Sources) != 2 || got.Sources[1] != want.Sources[1] || got.Tab != 1 || got.Merge != "rows" || got.RuleID != builtinRuleID {
 		t.Fatalf("session = %+v", got)
 	}
@@ -541,7 +542,7 @@ func TestRestoreSessionReopensSources(t *testing.T) {
 	if err := os.WriteFile(src, []byte("a,b\n1,2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveSession(sessionState{Sources: []string{src}, Tab: 1, Merge: "append"}); err != nil {
+	if err := saveSession(store.ConvertTool, sessionState{Sources: []string{src}, Tab: 1, Merge: "append"}); err != nil {
 		t.Fatal(err)
 	}
 	a := New()
@@ -561,7 +562,7 @@ func TestRestoreSessionReopensSources(t *testing.T) {
 		t.Fatalf("restored tab = %d", a.tab.Peek())
 	}
 	a.saveSessionNow()
-	next := loadSession()
+	next := loadSession(store.ConvertTool)
 	if len(next.Sources) != 1 || next.Sources[0] != src || next.Tab != 1 || next.Merge != "append" {
 		t.Fatalf("saved session = %+v", next)
 	}
@@ -606,7 +607,7 @@ func TestRestoreMixedSchemaSkipsConfirm(t *testing.T) {
 	if err := os.WriteFile(bCSV, []byte("score\n90\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveSession(sessionState{Sources: []string{aCSV, bCSV}, Tab: 0, Merge: "rows"}); err != nil {
+	if err := saveSession(store.ConvertTool, sessionState{Sources: []string{aCSV, bCSV}, Tab: 0, Merge: "rows"}); err != nil {
 		t.Fatal(err)
 	}
 	a := New()
@@ -992,6 +993,40 @@ func TestTitlebarToolSwitcher(t *testing.T) {
 	}
 }
 
+func TestDeleteUserRule(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	id := newUserRuleID()
+	if err := saveUserRule(store.ConvertTool, id, "待删除规则", []converter.Rule{testRule()}); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.ready = true
+	if !a.selectStoredRule(id) {
+		t.Fatal("select saved rule")
+	}
+	a.rulesDirty = false
+	a.setRules(a.savedRules)
+	tt.Frame()
+	a.RequestDeleteCurrentRule()
+	tt.Frame()
+	if err := tt.Click("删除"); err != nil {
+		t.Fatalf("confirm delete: %v", err)
+	}
+	tt.Frame()
+	path, err := ruleFilePath(store.ConvertTool, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("rule file still exists: %v", err)
+	}
+	if !a.ruleBuiltin || a.ruleName != builtinRuleName {
+		t.Fatalf("active rule after delete = %q builtin=%v", a.ruleName, a.ruleBuiltin)
+	}
+}
+
 func TestSettingsDataPage(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
@@ -1003,27 +1038,18 @@ func TestSettingsDataPage(t *testing.T) {
 	}
 	a.settingsPage.Set(2)
 	tt.Frame()
-	for _, want := range []string{"数据目录", "library/rules/", "app.json", "全链路表格转换", "工具", "打开数据目录", "打开规则文件夹"} {
+	for _, want := range []string{"数据目录", "工具数据", "tools/table-convert/", "workspace.json", "projects/", "rules/", "runs/", "打开工具目录", "app.json"} {
 		if !tt.HasText(want) {
-			t.Errorf("data page lacks %q: %v", want, tt.Texts())
+			t.Errorf("data page lacks %q", want)
 		}
 	}
-	if tt.HasText("数据说明") {
-		t.Errorf("data help button should be gone")
+	for _, gone := range []string{"数据说明", "打开数据目录", "打开规则文件夹"} {
+		if tt.HasText(gone) {
+			t.Errorf("old data action %q should be gone", gone)
+		}
 	}
-	if tt.HasText("规则与数据") {
-		t.Errorf("old settings section should be gone")
-	}
-	openData, ok := tt.Find("打开数据目录")
-	if !ok {
-		t.Fatal("data directory button missing")
-	}
-	openRules, ok := tt.Find("打开规则文件夹")
-	if !ok {
-		t.Fatal("rule directory button missing")
-	}
-	if openData.Y >= openRules.Y {
-		t.Fatalf("directory tools should stack: data=%v rules=%v", openData, openRules)
+	if _, ok := tt.Find("打开工具目录"); !ok {
+		t.Fatal("tool directory button missing")
 	}
 }
 
@@ -1047,7 +1073,7 @@ func TestSaveAndRenameUserRule(t *testing.T) {
 	if a.ruleName != "测试规则" || a.ruleBuiltin {
 		t.Fatalf("active rule = %q builtin=%v", a.ruleName, a.ruleBuiltin)
 	}
-	list := listUserRules()
+	list := listUserRules(store.ConvertTool)
 	if len(list) != 1 || list[0].Name != "测试规则" {
 		t.Fatalf("library = %+v", list)
 	}
@@ -1072,7 +1098,7 @@ func TestSaveAndRenameUserRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	list = listUserRules()
+	list = listUserRules(store.ConvertTool)
 	if len(list) != 1 || list[0].Name != "重命名规则" || a.ruleName != "重命名规则" {
 		t.Fatalf("renamed library = %+v active=%q", list, a.ruleName)
 	}

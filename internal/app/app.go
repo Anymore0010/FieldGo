@@ -93,6 +93,9 @@ type App struct {
 	columnNameOpen  *ui.Signal[bool]
 	columnNameValue *ui.Signal[string]
 	columnNameRule  string
+	ruleDeleteOpen  *ui.Signal[bool]
+	ruleDeleteID    string
+	ruleDeleteName  string
 }
 
 // New prepares an empty first screen. The last source table is restored by
@@ -123,10 +126,11 @@ func New() *App {
 		draggingThumb: ui.NewSignal(false),
 		maximized:     ui.NewSignal(false),
 		settingsPage:  ui.NewSignal(0),
-		tool:          ui.NewSignal("table"),
+		tool:          ui.NewSignal(store.ConvertTool),
 		ruleNameOpen:  ui.NewSignal(false),
 		ruleNameValue: ui.NewSignal(""),
 		columnNameOpen:  ui.NewSignal(false),
+		ruleDeleteOpen:  ui.NewSignal(false),
 		columnNameValue: ui.NewSignal(""),
 		vw:            ui.NewSignal(float32(0)),
 		vh:            ui.NewSignal(float32(0)),
@@ -475,7 +479,7 @@ func (a *App) ChooseExport() {
 		_, issues, err := converter.Save(path, runner, t.Rows)
 		run := store.Run{
 			Project:    store.DefaultProjectID,
-			Tool:       "table",
+			Tool:       a.tool.Peek(),
 			Status:     "ok",
 			StartedAt:  started,
 			FinishedAt: time.Now(),
@@ -485,7 +489,7 @@ func (a *App) ChooseExport() {
 			run.Status = "failed"
 			run.Items[0].Error = err.Error()
 		}
-		_ = store.SaveRun(run)
+		_ = store.SaveRun(a.tool.Peek(), run)
 		a.c.Post(func() {
 			a.busy.Set(false)
 			if err != nil {
@@ -600,7 +604,7 @@ func (a *App) persistNow() {
 		a.rulesDirty = false
 		return
 	}
-	if err := saveUserRule(a.ruleID, a.ruleName, rules); err == nil {
+	if err := saveUserRule(a.tool.Peek(), a.ruleID, a.ruleName, rules); err == nil {
 		a.savedRules = rules
 		a.rulesDirty = false
 	}
@@ -712,9 +716,9 @@ func (a *App) ImportRules() {
 		set, err := converter.LoadRuleSet(paths[0])
 		var id, name string
 		if err == nil {
-			name = uniqueRuleName(set.Name, "")
+			name = uniqueRuleName(a.tool.Peek(), set.Name, "")
 			id = newUserRuleID()
-			err = saveUserRule(id, name, set.Rules)
+			err = saveUserRule(a.tool.Peek(), id, name, set.Rules)
 		}
 		a.c.Post(func() {
 			a.busy.Set(false)
@@ -776,7 +780,7 @@ func (a *App) SaveCurrentRule() {
 		a.openRuleNameDialog("saveas", a.suggestedRuleName())
 		return
 	}
-	if err := saveUserRule(a.ruleID, a.ruleName, rules); err != nil {
+	if err := saveUserRule(a.tool.Peek(), a.ruleID, a.ruleName, rules); err != nil {
 		a.toastError("保存规则失败：" + err.Error())
 		return
 	}
@@ -813,6 +817,40 @@ func (a *App) openColumnNameEditor(m *RuleModel) {
 	a.columnNameOpen.Set(true)
 }
 
+func (a *App) RequestDeleteCurrentRule() {
+	if a.ruleID == "" || a.ruleBuiltin {
+		return
+	}
+	a.ruleDeleteID = a.ruleID
+	a.ruleDeleteName = a.ruleName
+	a.ruleDeleteOpen.Set(true)
+}
+
+func (a *App) confirmDeleteRule() {
+	id := a.ruleDeleteID
+	a.ruleDeleteOpen.Set(false)
+	if id == "" {
+		return
+	}
+	name := a.ruleDeleteName
+	a.settlePendingRules()
+	if path, err := ruleFilePath(a.tool.Peek(), id); err == nil {
+		_ = os.Remove(path)
+	}
+	if a.ruleID == id {
+		a.selectDefaultRule()
+		a.rulesDirty = false
+		if a.hasTable() {
+			a.setRules(a.savedRules)
+			a.layoutChanged()
+		}
+		a.saveSessionNow()
+	}
+	a.ruleDeleteID = ""
+	a.ruleDeleteName = ""
+	a.toast(fmt.Sprintf("已删除规则「%s」", name))
+}
+
 func (a *App) saveColumnName() {
 	for _, m := range a.rules.Peek() {
 		if m.id != a.columnNameRule {
@@ -844,8 +882,8 @@ func (a *App) confirmRuleName() {
 			a.toastError("内置规则不能重命名，请先另存为")
 			return
 		}
-		name = uniqueRuleName(name, a.ruleID)
-		if err := saveUserRule(a.ruleID, name, rules); err != nil {
+		name = uniqueRuleName(a.tool.Peek(), name, a.ruleID)
+		if err := saveUserRule(a.tool.Peek(), a.ruleID, name, rules); err != nil {
 			a.toastError("重命名失败：" + err.Error())
 			return
 		}
@@ -856,9 +894,9 @@ func (a *App) confirmRuleName() {
 		a.saveSessionNow()
 		a.toast(fmt.Sprintf("已重命名为「%s」", name))
 	default:
-		name = uniqueRuleName(name, "")
+		name = uniqueRuleName(a.tool.Peek(), name, "")
 		id := newUserRuleID()
-		if err := saveUserRule(id, name, rules); err != nil {
+		if err := saveUserRule(a.tool.Peek(), id, name, rules); err != nil {
 			a.toastError("保存规则失败：" + err.Error())
 			return
 		}

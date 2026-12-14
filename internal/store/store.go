@@ -3,12 +3,12 @@
 // project behind.
 //
 //	<data>/
-//	  app.json                 appearance and zoom
-//	  workspace.json           active project, tab and sample state
-//	  projects/<id>.json       one batch project
-//	  library/rules/<id>.json  reusable rule sets
-//	  runs/<id>.json           batch run records
-//	  legacy/                  archived files from older versions
+//	  app.json                    global appearance and zoom
+//	  tools/<tool>/workspace.json active project, tab and sample state
+//	  tools/<tool>/projects/      one batch project per JSON file
+//	  tools/<tool>/rules/         reusable rule sets for that tool
+//	  tools/<tool>/runs/          batch run records for that tool
+//	  legacy/                     archived files from older versions
 package store
 
 import (
@@ -30,6 +30,7 @@ const (
 	RunSchema       = "fieldgo/run@2"
 
 	DefaultProjectID = "default"
+	ConvertTool      = "table-convert"
 )
 
 // Root is the per-user application data directory. FIELDGO_DATA_DIR overrides
@@ -104,26 +105,46 @@ func projectsDir(root string) string   { return filepath.Join(root, "projects") 
 func projectPath(root, id string) string {
 	return filepath.Join(projectsDir(root), id+".json")
 }
-func runsDir(root string) string { return filepath.Join(root, "runs") }
-func runPath(root, id string) string {
-	return filepath.Join(runsDir(root), id+".json")
+func projectsDir(root, tool string) string { return filepath.Join(toolDir(root, tool), "projects") }
+func projectPath(root, tool, id string) string {
+	return filepath.Join(projectsDir(root, tool), id+".json")
 }
+func runsDir(root, tool string) string { return filepath.Join(toolDir(root, tool), "runs") }
+func runPath(root, tool, id string) string {
+	return filepath.Join(runsDir(root, tool), id+".json")
+}
+func rulesDir(root, tool string) string { return filepath.Join(toolDir(root, tool), "rules") }
 
-// RuleDir is the reusable rule library.
-func RuleDir() (string, error) {
+// ToolDir is one tool's data directory under tools/.
+func ToolDir(tool string) (string, error) {
 	root, err := Root()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "library", "rules"), nil
+	if !validID(tool) {
+		return "", fmt.Errorf("无效的工具标识")
+	}
+	return toolDir(root, tool), nil
 }
 
-// RulePath resolves a library rule ID to its file.
-func RulePath(id string) (string, error) {
+// RuleDir is the reusable rule library of one tool.
+func RuleDir(tool string) (string, error) {
+	root, err := Root()
+	if err != nil {
+		return "", err
+	}
+	if !validID(tool) {
+		return "", fmt.Errorf("无效的工具标识")
+	}
+	return rulesDir(root, tool), nil
+}
+
+// RulePath resolves a library rule ID to its file in a tool's library.
+func RulePath(tool, id string) (string, error) {
 	if !validID(id) {
 		return "", fmt.Errorf("无效的规则标识")
 	}
-	dir, err := RuleDir()
+	dir, err := RuleDir(tool)
 	if err != nil {
 		return "", err
 	}
@@ -168,13 +189,13 @@ func SaveSettings(st Settings) error {
 }
 
 // LoadWorkspace returns the default workspace when none is stored.
-func LoadWorkspace() (Workspace, error) {
+func LoadWorkspace(tool string) (Workspace, error) {
 	ws := Workspace{Schema: WorkspaceSchema, ActiveProject: DefaultProjectID, Tab: 1}
 	root, err := Root()
 	if err != nil {
 		return ws, err
 	}
-	data, err := os.ReadFile(workspacePath(root))
+	data, err := os.ReadFile(workspacePath(root, tool))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return ws, nil
@@ -195,7 +216,7 @@ func LoadWorkspace() (Workspace, error) {
 }
 
 // SaveWorkspace writes workspace.json atomically.
-func SaveWorkspace(ws Workspace) error {
+func SaveWorkspace(tool string, ws Workspace) error {
 	root, err := Root()
 	if err != nil {
 		return err
@@ -204,12 +225,12 @@ func SaveWorkspace(ws Workspace) error {
 	if ws.ActiveProject == "" {
 		ws.ActiveProject = DefaultProjectID
 	}
-	return writeJSON(workspacePath(root), ws)
+	return writeJSON(workspacePath(root, tool), ws)
 }
 
 // LoadProject reads one project. A missing file is not an error: the app
 // starts with an empty project.
-func LoadProject(id string) (Project, error) {
+func LoadProject(tool, id string) (Project, error) {
 	root, err := Root()
 	if err != nil {
 		return Project{}, err
@@ -220,8 +241,8 @@ func LoadProject(id string) (Project, error) {
 	if !validID(id) {
 		return Project{}, fmt.Errorf("无效的项目标识")
 	}
-	p := Project{Schema: ProjectSchema, ID: id, Name: "未命名批次", Tool: "table"}
-	data, err := os.ReadFile(projectPath(root, id))
+	p := Project{Schema: ProjectSchema, ID: id, Name: "未命名批次", Tool: tool}
+	data, err := os.ReadFile(projectPath(root, tool, id))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return p, nil
@@ -234,13 +255,14 @@ func LoadProject(id string) (Project, error) {
 	if p.ID == "" {
 		p.ID = id
 	}
+	p.Tool = tool
 	p.Schema = ProjectSchema
 	return p, nil
 }
 
 // SaveProject stamps the schema and timestamps, preserving created_at across
 // saves.
-func SaveProject(p Project) error {
+func SaveProject(tool string, p Project) error {
 	root, err := Root()
 	if err != nil {
 		return err
@@ -251,13 +273,11 @@ func SaveProject(p Project) error {
 	if !validID(p.ID) {
 		return fmt.Errorf("无效的项目标识")
 	}
-	if p.Tool == "" {
-		p.Tool = "table"
-	}
+	p.Tool = tool
 	if p.Name == "" {
 		p.Name = "未命名批次"
 	}
-	if prior, err := LoadProject(p.ID); err == nil && !prior.CreatedAt.IsZero() {
+	if prior, err := LoadProject(tool, p.ID); err == nil && !prior.CreatedAt.IsZero() {
 		p.CreatedAt = prior.CreatedAt
 	}
 	now := time.Now()
@@ -266,7 +286,7 @@ func SaveProject(p Project) error {
 	}
 	p.UpdatedAt = now
 	p.Schema = ProjectSchema
-	return writeJSON(projectPath(root, p.ID), p)
+	return writeJSON(projectPath(root, tool, p.ID), p)
 }
 
 var runSeq atomic.Uint64
@@ -277,7 +297,7 @@ func NewRunID() string {
 }
 
 // SaveRun writes a run record under runs/.
-func SaveRun(r Run) error {
+func SaveRun(tool string, r Run) error {
 	root, err := Root()
 	if err != nil {
 		return err
@@ -292,16 +312,16 @@ func SaveRun(r Run) error {
 		r.Project = DefaultProjectID
 	}
 	r.Schema = RunSchema
-	return writeJSON(runPath(root, r.ID), r)
+	return writeJSON(runPath(root, tool, r.ID), r)
 }
 
 // ListRuns returns run IDs, newest first.
-func ListRuns() ([]string, error) {
+func ListRuns(tool string) ([]string, error) {
 	root, err := Root()
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(runsDir(root))
+	entries, err := os.ReadDir(runsDir(root, tool))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil

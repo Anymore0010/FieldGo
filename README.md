@@ -64,7 +64,7 @@ FieldGo 是一个本地运行的**表格批处理工具集**。它把一次表�
 ### 规则库与预设
 
 - 内置「全链路表格转换」预设，随应用提供，不会被编辑覆盖。
-- 用户规则保存在规则库 `library/rules/`，编辑后自动保存；支持立即保存、另存为、重命名、导出和导入。
+- 每个工具有自己的规则库：表格转换工具保存在 `tools/table-convert/rules/`；编辑后自动保存，支持立即保存、另存为、重命名、删除、导出和导入。
 - 导入的规则会复制进规则库并立即选中，与自建规则完全同等。
 - 打开新表时，若当前规则能覆盖全部来源字段则自动套用，否则使用“每个字段原样复制”的默认规则。
 - 仓库的 `examples/全链路表格转换.json` 与内置预设内容一致，便于查看和外部复用。
@@ -75,11 +75,11 @@ FieldGo 的持久化数据围绕三个概念组织：
 
 | 概念 | 含义 | 存储位置 |
 | --- | --- | --- |
-| 工作区 | 当前项目、页签和示例状态 | `workspace.json` |
-| 项目 | 一批源表 + 合并方式 + 规则集引用 | `projects/<id>.json` |
-| 运行记录 | 一次导出的输入、输出和校验结果 | `runs/<id>.json` |
+| 工作区 | 当前项目、页签和示例状态 | `tools/<tool>/workspace.json` |
+| 项目 | 一批源表 + 合并方式 + 规则集引用 | `tools/<tool>/projects/<id>.json` |
+| 运行记录 | 一次导出的输入、输出和校验结果 | `tools/<tool>/runs/<id>.json` |
 
-当前窗口使用一个默认项目（`projects/default.json`）。项目文件格式已经支持多个项目和多个输出条目；工具集后续新增的工具会复用同一结构。
+每个工具使用独立目录；表格转换工具的 ID 是 `table-convert`，默认项目在 `tools/table-convert/projects/default.json`。全局外观与窗口设置保存在根目录的 `app.json`；后续新增的工具复用同一套工具目录结构。
 
 一次运行产出一个合并后的表。`runs` 中的条目按输出列表设计，为后续“每个源文件一个输出”的批处理工具保留结构，而不是把输出写死成单个路径。
 
@@ -95,13 +95,15 @@ FieldGo 的持久化数据围绕三个概念组织：
 
 ```text
 <data>/
-  app.json                 外观与界面缩放
-  workspace.json           当前项目、页签和示例状态
-  projects/                批处理项目，每个项目一个 JSON
-    default.json
-  library/rules/           可复用规则集，每套一个 JSON
-  runs/                    导出运行记录
-  legacy/                  旧版扁平文件迁移后的归档
+  app.json                     全局外观与界面缩放
+  tools/
+    table-convert/             表格转换工具
+      workspace.json           当前项目、页签和示例状态
+      projects/                批处理项目，每个项目一个 JSON
+        default.json
+      rules/                   可复用规则集，每套一个 JSON
+      runs/                    导出运行记录
+  legacy/                      旧版扁平文件迁移后的归档
 ```
 
 所有文档都带 `schema` 字段并使用原子写入（先写临时文件，再重命名），不会留下半份设置或项目文件。
@@ -136,7 +138,7 @@ FieldGo 的持久化数据围绕三个概念组织：
   "schema": "fieldgo/project@2",
   "id": "default",
   "name": "表格转换",
-  "tool": "table",
+  "tool": "table-convert",
   "inputs": ["D:/data/订单.xlsx", "D:/data/退款.xlsx"],
   "merge": "append",
   "rule_set": "builtin:fullchain",
@@ -154,7 +156,7 @@ FieldGo 的持久化数据围绕三个概念组织：
   "schema": "fieldgo/run@2",
   "id": "run-20261214T092600.123456789-1",
   "project": "default",
-  "tool": "table",
+  "tool": "table-convert",
   "status": "ok",
   "started_at": "2026-12-14T09:26:00+08:00",
   "finished_at": "2026-12-14T09:26:01+08:00",
@@ -234,7 +236,7 @@ FieldGo 的持久化数据围绕三个概念组织：
 - 旧的 `secondary` 字段会合并进 `params.concat_fields`。
 - v1 规则里的 `type` 会原样保留为声明式输出类型。
 - 旧的 `params.json_mapping` 仅在**每个值都是不重复的裸字段名**时转换为 `params.json_fields` + `params.json_keys`；带引号的字面量（如 `status="固定"`）和重复引用同一字段的映射会原样保留，避免丢失字面量或重复 key 的语义。
-- 旧数据布局会在启动时迁移：`settings.json` → `app.json`，`session.json` → `workspace.json` + 默认项目，`rules/` → `library/rules/`，旧文件归档到 `legacy/`。
+- 旧数据布局会在启动时迁移：`settings.json` → `app.json`，`session.json` → 工具工作区 + 默认项目，旧的 `workspace.json` / `projects/` / `library/rules/` / `runs/` → `tools/table-convert/`，旧文件归档到 `legacy/`。
 
 ## 运行
 

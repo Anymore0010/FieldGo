@@ -27,6 +27,9 @@ func Migrate() error {
 	if err := migrateRules(root); err != nil {
 		errs = append(errs, err)
 	}
+	if err := migrateTools(root); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 
@@ -75,7 +78,7 @@ type legacySession struct {
 
 func migrateSession(root string) error {
 	src := filepath.Join(root, "session.json")
-	if _, err := os.Stat(workspacePath(root)); err == nil {
+	if _, err := os.Stat(workspacePath(root, ConvertTool)); err == nil {
 		return nil
 	}
 	data, err := os.ReadFile(src)
@@ -102,16 +105,16 @@ func migrateSession(root string) error {
 	project := Project{
 		ID:      DefaultProjectID,
 		Name:    "表格转换",
-		Tool:    "table",
+		Tool:    ConvertTool,
 		Inputs:  inputs,
 		Merge:   old.Merge,
 		RuleSet: old.RuleID,
 	}
-	if err := SaveProject(project); err != nil {
+	if err := SaveProject(ConvertTool, project); err != nil {
 		return fmt.Errorf("迁移项目失败：%w", err)
 	}
 	ws := Workspace{ActiveProject: DefaultProjectID, Tab: old.Tab, Sample: old.Sample}
-	if err := SaveWorkspace(ws); err != nil {
+	if err := SaveWorkspace(ConvertTool, ws); err != nil {
 		return fmt.Errorf("迁移工作区失败：%w", err)
 	}
 	return archive(root, "session.json")
@@ -172,5 +175,68 @@ func archive(root, name string) error {
 	if err := os.Rename(src, dst); err != nil {
 		return fmt.Errorf("归档 %s 失败：%w", name, err)
 	}
+	return nil
+}
+
+// migrateTools moves the shared layout into the first tool's directory, so
+// each tool owns its workspace, projects, rules and runs.
+func migrateTools(root string) error {
+	dst := toolDir(root, ConvertTool)
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	if err := moveFile(filepath.Join(root, "workspace.json"), workspacePath(root, ConvertTool)); err != nil {
+		return err
+	}
+	if err := mergeDir(filepath.Join(root, "projects"), projectsDir(root, ConvertTool)); err != nil {
+		return err
+	}
+	if err := mergeDir(filepath.Join(root, "library", "rules"), rulesDir(root, ConvertTool)); err != nil {
+		return err
+	}
+	if err := mergeDir(filepath.Join(root, "runs"), runsDir(root, ConvertTool)); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(root, "library", "rules"))
+	_ = os.Remove(filepath.Join(root, "library"))
+	return nil
+}
+
+func moveFile(src, dst string) error {
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(src, dst); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("迁移 %s 失败：%w", filepath.Base(src), err)
+	}
+	return nil
+}
+
+func mergeDir(src, dst string) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		if err := moveFile(filepath.Join(src, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+	_ = os.Remove(src)
 	return nil
 }

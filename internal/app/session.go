@@ -19,13 +19,13 @@ type sessionState struct {
 }
 
 // loadSession reads the active project and the window state that goes with it.
-func loadSession() sessionState {
+func loadSession(tool string) sessionState {
 	var s sessionState
-	ws, err := store.LoadWorkspace()
+	ws, err := store.LoadWorkspace(tool)
 	if err != nil {
 		return s
 	}
-	p, err := store.LoadProject(ws.ActiveProject)
+	p, err := store.LoadProject(tool, ws.ActiveProject)
 	if err != nil {
 		return sessionState{Tab: ws.Tab, Sample: ws.Sample}
 	}
@@ -54,19 +54,19 @@ func loadSession() sessionState {
 
 // saveSession writes the active project first, then the workspace that points
 // at it, so a partially written launch never loses the project.
-func saveSession(s sessionState) error {
-	p, err := store.LoadProject(store.DefaultProjectID)
+func saveSession(tool string, s sessionState) error {
+	p, err := store.LoadProject(tool, store.DefaultProjectID)
 	if err != nil {
-		p = store.Project{ID: store.DefaultProjectID, Tool: "table"}
+		p = store.Project{ID: store.DefaultProjectID, Tool: tool}
 	}
-	p.Tool = "table"
+	p.Tool = tool
 	if p.Name == "" || p.Name == "未命名批次" {
 		p.Name = "表格转换"
 	}
 	p.Inputs = append([]string(nil), s.Sources...)
 	p.Merge = s.Merge
 	p.RuleSet = s.RuleID
-	if err := store.SaveProject(p); err != nil {
+	if err := store.SaveProject(tool, p); err != nil {
 		return fmt.Errorf("无法保存项目：%w", err)
 	}
 	ws := store.Workspace{
@@ -74,7 +74,7 @@ func saveSession(s sessionState) error {
 		Tab:           s.Tab,
 		Sample:        s.Sample,
 	}
-	if err := store.SaveWorkspace(ws); err != nil {
+	if err := store.SaveWorkspace(tool, ws); err != nil {
 		return fmt.Errorf("无法保存工作区：%w", err)
 	}
 	return nil
@@ -88,13 +88,13 @@ func (a *App) saveSessionNow() {
 		Merge:   a.sessionMerge,
 		RuleID:  a.ruleID,
 	}
-	_ = saveSession(s)
+	_ = saveSession(a.tool.Peek(), s)
 }
 
 // restoreSession reopens the source files from the previous run. When there
 // is no session, the app stays on the first-run open prompt.
 func (a *App) restoreSession() {
-	s := loadSession()
+	s := loadSession(a.tool.Peek())
 	migratedID, migrated := a.migrateLegacyRules()
 	if s.RuleID != "" {
 		if !a.selectStoredRule(s.RuleID) {

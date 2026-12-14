@@ -28,8 +28,8 @@ type userRuleInfo struct {
 	Rules int
 }
 
-func ruleDir() (string, error) {
-	return store.RuleDir()
+func ruleDir(tool string) (string, error) {
+	return store.RuleDir(tool)
 }
 
 func builtinRuleSet() (*converter.RuleSet, error) {
@@ -41,8 +41,8 @@ func builtinRuleSet() (*converter.RuleSet, error) {
 	return set, nil
 }
 
-func listUserRules() []userRuleInfo {
-	dir, err := ruleDir()
+func listUserRules(tool string) []userRuleInfo {
+	dir, err := ruleDir(tool)
 	if err != nil {
 		return nil
 	}
@@ -75,20 +75,20 @@ func listUserRules() []userRuleInfo {
 	return out
 }
 
-func ruleFilePath(id string) (string, error) {
-	return store.RulePath(id)
+func ruleFilePath(tool, id string) (string, error) {
+	return store.RulePath(tool, id)
 }
 
-func loadUserRule(id string) (*converter.RuleSet, error) {
-	path, err := ruleFilePath(id)
+func loadUserRule(tool, id string) (*converter.RuleSet, error) {
+	path, err := ruleFilePath(tool, id)
 	if err != nil {
 		return nil, err
 	}
 	return converter.LoadRuleSet(path)
 }
 
-func saveUserRule(id, name string, rules []converter.Rule) error {
-	path, err := ruleFilePath(id)
+func saveUserRule(tool, id, name string, rules []converter.Rule) error {
+	path, err := ruleFilePath(tool, id)
 	if err != nil {
 		return err
 	}
@@ -104,13 +104,13 @@ func newUserRuleID() string {
 	return fmt.Sprintf("rule-%d-%d", time.Now().UnixNano(), ruleIDSeq.Add(1))
 }
 
-func uniqueRuleName(name, exceptID string) string {
+func uniqueRuleName(tool, name, exceptID string) string {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "我的规则"
 	}
 	existing := map[string]bool{builtinRuleName: true}
-	for _, r := range listUserRules() {
+	for _, r := range listUserRules(tool) {
 		if r.ID != exceptID {
 			existing[r.Name] = true
 		}
@@ -142,9 +142,9 @@ func (a *App) migrateLegacyRules() (string, bool) {
 	if err != nil || len(set.Rules) == 0 {
 		return "", false
 	}
-	name := uniqueRuleName(set.Name, "")
+	name := uniqueRuleName(a.tool.Peek(), set.Name, "")
 	id := newUserRuleID()
-	if err := saveUserRule(id, name, set.Rules); err != nil {
+	if err := saveUserRule(a.tool.Peek(), id, name, set.Rules); err != nil {
 		return "", false
 	}
 	done := legacy + ".migrated"
@@ -166,7 +166,7 @@ func (a *App) selectStoredRule(id string) bool {
 		a.ruleBuiltin = true
 		return true
 	}
-	set, err := loadUserRule(id)
+	set, err := loadUserRule(a.tool.Peek(), id)
 	if err != nil {
 		return false
 	}
