@@ -101,6 +101,7 @@ type App struct {
 	graphSel        *ui.Signal[string]
 	graphFlow       *ui.Animated
 	graphOffsets    map[string]*ui.Signal[ui.Point]
+	graphKeyCache   string
 	ruleDeleteID    string
 	ruleDeleteName  string
 }

@@ -1223,6 +1223,54 @@ func TestRuleGraphFlip(t *testing.T) {
 	}
 }
 
+func TestRuleGraphRefreshesAfterRulesChange(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 1000)
+	tt.Frame()
+	tt.Advance(80 * time.Millisecond)
+	tt.Frame()
+	// Build the graph body once so the stale case has something to go stale.
+	for _, want := range []bool{true, false} {
+		if err := tt.Click("规则图谱"); err != nil {
+			t.Fatalf("toggle graph: %v", err)
+		}
+		tt.Advance(500 * time.Millisecond)
+		tt.Frame()
+		if got := a.ruleGraph.Peek(); got != want {
+			t.Fatalf("graph mode = %v, want %v", got, want)
+		}
+	}
+	// Swap in another rule set while the graph is hidden, exactly what the
+	// rules menu does when a different example is picked.
+	src := a.currentTable()
+	tbl := &converter.Table{
+		Name: src.Name, Fields: append([]converter.Field(nil), src.Fields...),
+		Rows: src.Rows, Format: src.Format, Path: src.Path,
+	}
+	a.applyTable(tbl, []converter.Rule{
+		{Source: "订单号", Target: "新目标甲", Transform: converter.TransformNone},
+		{Source: "客户姓名", Target: "新目标乙", Transform: converter.TransformNone},
+	})
+	tt.Frame()
+
+	if err := tt.Click("规则图谱"); err != nil {
+		t.Fatalf("reopen graph: %v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("图谱输出列 新目标甲"); !ok {
+		t.Fatalf("graph did not pick up the new rules: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("图谱输出列 新目标乙"); !ok {
+		t.Fatalf("graph is missing the second new rule: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("图谱输出列 订单号"); ok {
+		t.Fatal("graph still shows the previous rule set")
+	}
+}
+
 func TestDragRuleReorder(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()

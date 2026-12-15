@@ -1290,9 +1290,19 @@ func (a *App) ruleGraphPanel() {
 	})
 }
 
+// ruleGraphKey is the DynamicOn key of the graph body. While the graph is
+// hidden it returns the last built key, so editing rules in the card list does
+// not rebuild a panel nobody sees; switching the graph on reads the rules
+// again, which subscribes this memo and keeps the graph live from then on.
 func (a *App) ruleGraphKey() string {
+	if !a.ruleGraph.Get() {
+		if a.graphKeyCache != "" {
+			return a.graphKeyCache
+		}
+		return "hidden"
+	}
 	var b strings.Builder
-	for _, m := range a.rules.Peek() {
+	for _, m := range a.rules.Get() {
 		r := m.toConverter()
 		b.WriteString(r.Target)
 		b.WriteByte(0x1f)
@@ -1302,7 +1312,8 @@ func (a *App) ruleGraphKey() string {
 		}
 		b.WriteByte(0x1d)
 	}
-	return b.String()
+	a.graphKeyCache = b.String()
+	return a.graphKeyCache
 }
 
 type graphEdge struct{ from, to int }
