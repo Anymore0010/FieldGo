@@ -1851,7 +1851,8 @@ func (a *App) paramControls(m *RuleModel, names []string) {
 		ui.Text("附加").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 		ui.MultiSelect(m.concat, names).Label("附加列").Placeholder("选择要拼接的列").Style(inputStyle, s.Width(180), s.Grow(1)).OnChange(func() { a.cellsChanged() })
 		ui.Text("连接符").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-		ui.TextInput(m.sep).Label("连接符").Style(inputStyle, s.Width(60)).OnChange(func() { a.cellsChanged() })
+		ui.TextInput(m.sep).Placeholder(`\n 换行`).Label("连接符").
+			Tooltip(`支持 \n 换行、\t 制表符`).Style(inputStyle, s.Width(68)).OnChange(func() { a.cellsChanged() })
 	})
 	ui.Show(func() bool { return m.transform.Get() == string(converter.TransformMap) }, func() {
 		// The mapping gets its own row so pasted tables are readable.

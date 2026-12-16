@@ -556,7 +556,7 @@ func (c *compiledRule) apply(row []string) Cell {
 		if delim == "" {
 			delim = ","
 		}
-		delim = strings.ReplaceAll(delim, `\t`, "\t")
+		delim = unescapeSeparator(delim)
 		parts := strings.Split(raw, delim)
 		idx := c.rule.Params.SplitIndex
 		if idx < 0 {
@@ -572,6 +572,7 @@ func (c *compiledRule) apply(row []string) Cell {
 		if sep == "" {
 			sep = " "
 		}
+		sep = unescapeSeparator(sep)
 		parts := []string{raw}
 		if c.secondary >= 0 && c.secondary < len(row) {
 			parts = append(parts, row[c.secondary])
@@ -835,4 +836,37 @@ func (r *Runner) Preview(rows [][]string, limit int) *Preview {
 		p.Success = 100
 	}
 	return p
+}
+
+// unescapeSeparator expands the escapes a one-line separator field can type:
+// \n newline, \r carriage return, \t tab, and \\ backslash.
+func unescapeSeparator(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		switch s[i+1] {
+		case 'n':
+			b.WriteByte('\n')
+			i++
+		case 'r':
+			b.WriteByte('\r')
+			i++
+		case 't':
+			b.WriteByte('\t')
+			i++
+		case '\\':
+			b.WriteByte('\\')
+			i++
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
 }

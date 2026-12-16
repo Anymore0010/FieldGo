@@ -430,6 +430,24 @@ func TestConcatMultipleFields(t *testing.T) {
 	}
 }
 
+func TestConcatNewlineSeparatorEscape(t *testing.T) {
+	tbl := &Table{Fields: []Field{{Name: "a", Type: TypeText}, {Name: "b", Type: TypeText}, {Name: "c", Type: TypeText}}, Rows: [][]string{{"A", "B", "C"}}}
+	rules := []Rule{{Source: "a", Target: "out", Transform: TransformCombine, Params: Params{
+		ConcatFields: []string{"b", "c"}, Separator: `\n`,
+	}}}
+	cell := Compile(tbl.Fields, rules).ConvertRow(tbl.Rows[0])[0]
+	if cell.Text != "A\nB\nC" {
+		t.Fatalf("concat newline = %q", cell.Text)
+	}
+	split := []Rule{{Source: "a", Target: "part", Transform: TransformSplit, Params: Params{
+		Delimiter: `\n`, SplitIndex: 1,
+	}}}
+	in := &Table{Fields: []Field{{Name: "a", Type: TypeText}}, Rows: [][]string{{"x\ny"}}}
+	if got := Compile(in.Fields, split).ConvertRow(in.Rows[0])[0]; got.Text != "y" {
+		t.Fatalf("split newline = %q", got.Text)
+	}
+}
+
 func TestValueMappingRowsAndText(t *testing.T) {
 	tbl := &Table{Fields: []Field{{Name: "status", Type: TypeText}}, Rows: [][]string{{"已支付"}}}
 	rows := []Rule{{Source: "status", Target: "code", Transform: TransformMap, Params: Params{
