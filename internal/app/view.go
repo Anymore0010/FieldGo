@@ -453,6 +453,8 @@ func (a *App) titleActions() {
 			ui.Icon(iconGear).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Button("").Label("帮助").Style(titleIconBtnStyle).Tooltip("帮助").Menu(func(m *ui.Menu) {
+			m.Item("使用文档").OnClick(a.OpenDocs)
+			m.Separator()
 			m.Item("设置…").OnClick(func() { a.settingsOpen.Set(true) })
 			m.Separator()
 			m.Item("关于 FieldGo").OnClick(func() { a.aboutOpen.Set(true) })
@@ -2486,7 +2488,8 @@ func (a *App) dialogs() {
 			ui.Text("输出：.xlsx · .csv · .tsv · .jsonl · .json").Style(mutedStyle, s.Wrap(true))
 			ui.Text("内置「全链路表格转换」预设；用户规则保存在应用数据目录的 rules/，可保存、重命名、导出或导入。").Style(mutedStyle, s.Wrap(true))
 			ui.Text("所有数据只在本机处理，不会上传。").Style(s.FontSize(12), s.TextColor(s.Palette.Success))
-			ui.Row().Style(s.Justify(s.End)).Children(func() {
+			ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {
+				ui.Button("使用文档").Style(s.Height(28)).Tooltip(docsURL).OnClick(a.OpenDocs)
 				ui.PrimaryButton("知道了").OnClick(func() { a.aboutOpen.Set(false) })
 			})
 		})

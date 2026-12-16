@@ -23,6 +23,9 @@ const (
 	// row; the preview only converts what it can show.
 	previewLimit = 100
 	appVersion   = "0.1.0"
+	// docsURL is the online usage guide embedded in the help menu and the
+	// about dialog.
+	docsURL = "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrz5SawHwmJeNWHITylr8hI2P"
 )
 
 // App is the single window's state.
@@ -278,6 +281,13 @@ func (a *App) hasSourceFile() bool {
 	}
 	t := a.table.Get()
 	return t != nil && t.Path != ""
+}
+
+// OpenDocs opens the online usage guide in the system browser.
+func (a *App) OpenDocs() {
+	if err := mygo.Shell.OpenExternal(docsURL); err != nil {
+		a.toastError("无法打开使用文档：" + err.Error())
+	}
 }
 
 // OpenSourceExternally opens the source workbook(s) in the system default app.

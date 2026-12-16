@@ -4,6 +4,8 @@ FieldGo 是一个本地运行的**表格批处理工具集**。它把一次表�
 
 当前版本内置的第一个工具是**表格转换**：导入 Excel、CSV 或 JSONL 源表，按「源表字段 → 转换规则 → 新表字段」生成新表。界面使用 [MyGo](https://mygo.run) 的原生 UI（GPU 绘制），**没有 webview，也没有前端构建**，单个 Go 可执行文件即可运行，数据不上传。
 
+在线使用文档（含界面截图与操作说明）：<https://yf2ljykclb.xfchat.iflytek.com/docx/doxrz5SawHwmJeNWHITylr8hI2P>。应用内可通过「帮助 → 使用文档」或「关于 FieldGo → 使用文档」打开。
+
 ## 设计原则
 
 - **本地优先**：源表不复制进应用数据目录，运行时按路径重新读取；规则、项目和运行记录都是可读 JSON。

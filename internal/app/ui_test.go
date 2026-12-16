@@ -1024,6 +1024,39 @@ func TestDeleteUserRule(t *testing.T) {
 	}
 }
 
+func TestHelpMenuLinksDocs(t *testing.T) {
+	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
+	a := New()
+	loadTestSample(a)
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("帮助"); err != nil {
+		t.Fatalf("open help menu: %v", err)
+	}
+	menu := tt.Menu()
+	found := false
+	for _, item := range menu {
+		if item == "使用文档" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("help menu lacks 使用文档: %v", menu)
+	}
+	tt.CloseMenu()
+	if !strings.Contains(docsURL, "xfchat.iflytek.com/docx/") {
+		t.Fatalf("docsURL = %q", docsURL)
+	}
+	a.aboutOpen.Set(true)
+	tt.Frame()
+	if _, ok := tt.Find("使用文档"); !ok {
+		t.Fatal("about dialog lacks the 使用文档 button")
+	}
+}
+
 func TestSettingsDataPage(t *testing.T) {
 	t.Setenv("FIELDGO_DATA_DIR", t.TempDir())
 	a := New()
