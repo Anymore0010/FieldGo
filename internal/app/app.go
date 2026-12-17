@@ -65,6 +65,10 @@ type App struct {
 	ruleName          string
 	ruleBuiltin       bool
 	ready             bool
+	// convertSessionLoaded records that the table-convert session has been
+	// restored once; saveSessionNow must not overwrite the stored session
+	// before that happens (for example on a stand_query startup).
+	convertSessionLoaded bool
 	rulesDirty        bool
 	persistTimer      *time.Timer
 	persistMu         sync.Mutex
@@ -301,12 +305,16 @@ func (a *App) setTool(id string) {
 	if a.tool.Peek() == id {
 		if id == store.StandQueryTool {
 			a.ensureStandQuery()
+		} else {
+			a.restoreSession()
 		}
 		return
 	}
 	a.tool.Set(id)
 	if id == store.StandQueryTool {
 		a.ensureStandQuery()
+	} else {
+		a.restoreSession()
 	}
 	_ = saveSettings(a.zoomPercent.Peek(), appearanceName(a.appearance.Peek()), id)
 }

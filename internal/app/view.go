@@ -265,10 +265,11 @@ func (a *App) View() {
 		a.pageScroll.ScrollTo(frac*(sideW+10), 0)
 	})
 	a.c.Post(func() {
-		a.restoreSession()
 		if a.tool.Peek() == store.StandQueryTool {
 			a.ensureStandQuery()
+			return
 		}
+		a.restoreSession()
 	})
 }
 

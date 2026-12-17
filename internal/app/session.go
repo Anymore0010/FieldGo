@@ -81,6 +81,9 @@ func saveSession(tool string, s sessionState) error {
 }
 
 func (a *App) saveSessionNow() {
+	if !a.convertSessionLoaded {
+		return
+	}
 	s := sessionState{
 		Sources: append([]string(nil), a.sourcePaths...),
 		Sample:  a.sessionSample,
@@ -92,8 +95,15 @@ func (a *App) saveSessionNow() {
 }
 
 // restoreSession reopens the source files from the previous run. When there
-// is no session, the app stays on the first-run open prompt.
+// is no session, the app stays on the first-run open prompt. It runs once,
+// lazily: only when table-convert is the active tool at startup or when the
+// user switches to it, so a stand_query launch never loads or announces
+// table-convert rules and files in the background.
 func (a *App) restoreSession() {
+	if a.convertSessionLoaded {
+		return
+	}
+	a.convertSessionLoaded = true
 	s := loadSession(store.ConvertTool)
 	migratedID, migrated := a.migrateLegacyRules()
 	if s.RuleID != "" {

@@ -598,6 +598,71 @@ func TestActiveToolRestoredOnReopen(t *testing.T) {
 	}
 }
 
+func TestStandQueryStartupSkipsConvertSessionRestore(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	src := filepath.Join(dir, "convert-src.csv")
+	if err := os.WriteFile(src, []byte("a,b\n1,2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveUserRule(store.ConvertTool, "my-conv-rule", "我的转换规则", []converter.Rule{{ID: "r1", Source: "a", Target: "A", Transform: "none"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSession(store.ConvertTool, sessionState{Sources: []string{src}, Tab: 1, Merge: "append", RuleID: "my-conv-rule"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveSettings(100, "system", store.StandQueryTool); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	for range 10 {
+		tt.Frame()
+		tt.Advance(20 * time.Millisecond)
+	}
+	if a.tool.Peek() != store.StandQueryTool {
+		t.Fatalf("active tool = %q, want stand_query", a.tool.Peek())
+	}
+	// The hidden table-convert session must not be loaded or announced.
+	if a.table.Peek() != nil || len(a.sourcePaths) != 0 || a.ruleID != "" {
+		t.Fatalf("convert session loaded during stand_query startup: table=%v paths=%v rule=%q", a.table.Peek(), a.sourcePaths, a.ruleID)
+	}
+	for _, banned := range []string{"已导入", "已应用规则"} {
+		if tt.HasText(banned) {
+			t.Fatalf("stand_query startup showed table-convert message %q: %v", banned, tt.Texts())
+		}
+	}
+	// Closing before ever opening table-convert must not overwrite its saved session.
+	a.saveSessionNow()
+	stored := loadSession(store.ConvertTool)
+	if len(stored.Sources) != 1 || stored.Sources[0] != src || stored.RuleID != "my-conv-rule" || stored.Tab != 1 || stored.Merge != "append" {
+		t.Fatalf("stored convert session was overwritten: %+v", stored)
+	}
+	// Switching to table-convert restores the original source/rule/tab once.
+	a.setTool(store.ConvertTool)
+	for range 100 {
+		tt.Frame()
+		tt.Advance(20 * time.Millisecond)
+		if len(a.currentTable().Rows) > 0 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	got := a.currentTable()
+	if len(got.Rows) != 1 || len(got.Fields) != 2 {
+		t.Fatalf("table-convert session not restored on switch: %+v", got)
+	}
+	if a.ruleID != "my-conv-rule" || a.ruleName != "我的转换规则" {
+		t.Fatalf("rule not restored: %q %q", a.ruleID, a.ruleName)
+	}
+	if a.tab.Peek() != 1 {
+		t.Fatalf("restored tab = %d, want 1", a.tab.Peek())
+	}
+	if len(a.sourcePaths) != 1 || a.sourcePaths[0] != src {
+		t.Fatalf("restored sources = %v", a.sourcePaths)
+	}
+}
+
 func TestStandQueryLivePreviewMappingAndTooltip(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("FIELDGO_DATA_DIR", dir)
