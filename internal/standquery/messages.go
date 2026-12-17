@@ -64,13 +64,16 @@ func CurrentQuery(turns []Turn) string {
 }
 
 // History returns prior rounds as role/content pairs for the prompt payload.
-// Every prior round keeps its assistant entry, empty when the table has no
-// system reply, so multi-turn round boundaries are not lost.
+// Empty system replies are omitted from history to keep payloads compatible
+// with strict OpenAI-compatible endpoints; the canonical context field keeps
+// every 系统: line, including the empty ones.
 func History(turns []Turn) []map[string]string {
 	out := make([]map[string]string, 0, len(turns)*2)
 	for _, t := range turns[:maxInt(0, len(turns)-1)] {
 		out = append(out, map[string]string{"role": "user", "content": t.User})
-		out = append(out, map[string]string{"role": "assistant", "content": t.System})
+		if t.System != "" {
+			out = append(out, map[string]string{"role": "assistant", "content": t.System})
+		}
 	}
 	return out
 }

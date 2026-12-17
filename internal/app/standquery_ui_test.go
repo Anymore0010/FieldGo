@@ -640,6 +640,9 @@ func TestStandQueryStartupSkipsConvertSessionRestore(t *testing.T) {
 	}
 	// Switching to table-convert restores the original source/rule/tab once.
 	a.setTool(store.ConvertTool)
+	if a.tool.Peek() != store.ConvertTool {
+		t.Fatalf("tool after switch = %q, want table-convert", a.tool.Peek())
+	}
 	for range 100 {
 		tt.Frame()
 		tt.Advance(20 * time.Millisecond)

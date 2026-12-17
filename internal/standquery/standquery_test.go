@@ -210,8 +210,15 @@ func TestBuildContextsByUID(t *testing.T) {
 		t.Fatalf("single-turn canonical context = %q, want %q", got, want)
 	}
 	hist := History(ctxs[2].Turns)
-	if len(hist) != 2 || hist[0]["role"] != "user" || hist[0]["content"] != "Öffne das Fenster" || hist[1]["role"] != "assistant" || hist[1]["content"] != "" {
+	if len(hist) != 1 || hist[0]["role"] != "user" || hist[0]["content"] != "Öffne das Fenster" {
 		t.Fatalf("history = %+v", hist)
+	}
+	plan := BuildPlan(testProtocol(), []RowInput{
+		{UID: "u1", Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"},
+		{UID: "u1", Text: "Das linke", Service: "carControl", Intent: "open_window", Type: "simple"},
+	}, "de", false)
+	if got, want := plan.Rows[1].Context, "用户:Öffne das Fenster\n系统:\n用户:Das linke"; got != want {
+		t.Fatalf("plan context = %q, want %q", got, want)
 	}
 	// Empty uid rows are independent single-turn contexts.
 	if len(ctxs[3].Turns) != 1 || len(ctxs[4].Turns) != 1 || ctxs[3].Turns[0].User != "Hallo" || ctxs[4].Turns[0].User != "Wie geht es dir?" {
@@ -508,14 +515,11 @@ func TestPromptAndParseLabel(t *testing.T) {
 		t.Fatalf("payload context = %q, want %q", got, want)
 	}
 	hist, _ := payload["history"].([]any)
-	if len(hist) != 2 {
+	if len(hist) != 1 {
 		t.Fatalf("history = %v", payload["history"])
 	}
 	if h0, _ := hist[0].(map[string]any); h0["role"] != "user" || h0["content"] != "Spiele Eason" {
 		t.Fatalf("history[0] = %v", hist[0])
-	}
-	if h1, _ := hist[1].(map[string]any); h1["role"] != "assistant" || h1["content"] != "" {
-		t.Fatalf("history[1] = %v", hist[1])
 	}
 	// Three-turn context keeps every empty system round in both payload forms.
 	three := BuildMessages(p, PromptRequest{
@@ -529,7 +533,7 @@ func TestPromptAndParseLabel(t *testing.T) {
 	if got, want := threePayload["context"], "用户:t1\n系统:\n用户:t2\n系统:\n用户:t3"; got != want {
 		t.Fatalf("three-turn context = %q, want %q", got, want)
 	}
-	if h, _ := threePayload["history"].([]any); len(h) != 4 {
+	if h, _ := threePayload["history"].([]any); len(h) != 2 {
 		t.Fatalf("three-turn history = %v", threePayload["history"])
 	}
 	noSQ := BuildMessages(p, PromptRequest{Service: "musicX", Intent: "with_stand", TypeInput: "knowledge", Lang: "de", Turns: []Turn{{User: "x"}}})
@@ -770,16 +774,12 @@ func TestUIDContextSentToModel(t *testing.T) {
 		t.Fatalf("second turn context = %q, want %q", got, want)
 	}
 	hist, _ := third["history"].([]any)
-	if len(hist) != 2 {
+	if len(hist) != 1 {
 		t.Fatalf("second turn history = %v", third["history"])
 	}
 	first, _ := hist[0].(map[string]any)
 	if first["role"] != "user" || first["content"] != "Öffne das Fenster" {
 		t.Fatalf("second turn history content = %v", hist)
-	}
-	reply, _ := hist[1].(map[string]any)
-	if reply["role"] != "assistant" || reply["content"] != "" {
-		t.Fatalf("second turn empty system round = %v", hist[1])
 	}
 	// Row 2 (different uid) is a single-turn context.
 	var secondRow map[string]any
