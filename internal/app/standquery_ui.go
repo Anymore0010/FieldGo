@@ -59,6 +59,7 @@ type standQueryState struct {
 	confirmOpen   *ui.Signal[bool]
 	plan          *ui.Signal[sqPlanInfo]
 	protocolState *ui.Signal[string]
+	protocolInfo  *ui.Signal[string]
 
 	baseURL      *ui.Signal[string]
 	model        *ui.Signal[string]
@@ -105,6 +106,7 @@ func newStandQueryState() *standQueryState {
 		confirmOpen:   ui.NewSignal(false),
 		plan:          ui.NewSignal(sqPlanInfo{}),
 		protocolState: ui.NewSignal(""),
+		protocolInfo:  ui.NewSignal(""),
 		baseURL:       ui.NewSignal(def.BaseURL),
 		model:         ui.NewSignal(def.Model),
 		apiKey:        ui.NewSignal(""),
@@ -217,14 +219,22 @@ func (a *App) ensureStandQuery() {
 	}
 }
 
+func shortHash(h string) string {
+	if len(h) > 12 {
+		return h[:12] + "…"
+	}
+	return h
+}
+
 func (a *App) sqReloadProtocol() {
 	sq := a.sq
 	path := strings.TrimSpace(sq.protocolPath.Peek())
-	p, err := standquery.LoadProtocol(path)
+	p, err := standquery.LoadEffectiveProtocol(a.sqToolDir(), path)
 	if err != nil {
 		sq.protocol = nil
 		sq.protocolErr = err.Error()
 		sq.protocolState.Set("协议错误：" + err.Error())
+		sq.protocolInfo.Set("协议错误：" + err.Error())
 		return
 	}
 	sq.protocol = p
@@ -233,11 +243,138 @@ func (a *App) sqReloadProtocol() {
 	for name := range p.Services {
 		active += p.ActiveIntentCount(name)
 	}
-	source := "内置协议快照"
-	if path != "" {
-		source = "协议文件 " + filepath.Base(path)
+	origin := p.SourceLabel()
+	if p.Source == standquery.SourceExternal {
+		origin += " " + p.SourcePath
+	} else if p.Source == standquery.SourceImported {
+		origin += " (" + filepath.Base(p.SourcePath) + ")"
 	}
-	sq.protocolState.Set(fmt.Sprintf("%s · %s · %d 个 service · %d 个 active intent", source, p.Schema, len(p.Services), active))
+	sq.protocolState.Set(fmt.Sprintf("%s · %s · hash %s · %d 个 service · %d 个 active intent", origin, p.Schema, shortHash(p.Hash), len(p.Services), active))
+	sq.protocolInfo.Set(fmt.Sprintf("来源：%s\nSchema：%s\nHash：%s\nServices：%d · active intents：%d", origin, p.Schema, p.Hash, len(p.Services), active))
+}
+
+// sqProtocolInfo returns the multi-line protocol summary shown in tooltips and settings.
+func (a *App) sqProtocolInfo() string {
+	return a.sq.protocolInfo.Get()
+}
+
+// sqImportProtocolFrom validates and imports a protocol file, then makes it
+// the active protocol. Invalid files leave the current protocol untouched.
+func (a *App) sqImportProtocolFrom(path string) error {
+	if _, err := standquery.ImportProtocolFile(a.sqToolDir(), path); err != nil {
+		return err
+	}
+	a.sq.protocolPath.Set("")
+	a.sqReloadProtocol()
+	a.sqSaveConfigQuiet()
+	return nil
+}
+
+func (a *App) sqChooseImportProtocol() {
+	if a.busy.Get() {
+		return
+	}
+	a.busy.Set(true)
+	parent := a.win
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:   parent,
+			Title:    "导入 intent_protocol.json",
+			Multiple: false,
+			Filters:  []mygo.FileFilter{{Name: "协议 JSON", Extensions: []string{"json"}}},
+		})
+		if err != nil || len(paths) == 0 {
+			a.c.Post(func() {
+				a.busy.Set(false)
+				if err != nil {
+					a.toastError("无法打开文件选择器：" + err.Error())
+				}
+			})
+			return
+		}
+		if _, err := standquery.ImportProtocolFile(a.sqToolDir(), paths[0]); err != nil {
+			msg := err.Error()
+			a.c.Post(func() {
+				a.busy.Set(false)
+				a.toastError("导入协议失败：" + msg)
+			})
+			return
+		}
+		a.c.Post(func() {
+			a.busy.Set(false)
+			a.sq.protocolPath.Set("")
+			a.sqReloadProtocol()
+			a.sqSaveConfigQuiet()
+			a.toast("已导入协议并生效")
+		})
+	}()
+}
+
+func (a *App) sqExportProtocolTo(path string) error {
+	if a.sq.protocol == nil {
+		return fmt.Errorf("当前没有生效的协议")
+	}
+	return standquery.ExportProtocol(a.sq.protocol, path)
+}
+
+func (a *App) sqChooseExportProtocol() {
+	if a.busy.Get() {
+		return
+	}
+	if a.sq.protocol == nil {
+		a.toastError("当前没有生效的协议")
+		return
+	}
+	p := a.sq.protocol
+	a.busy.Set(true)
+	parent := a.win
+	go func() {
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent:      parent,
+			Title:       "导出当前协议",
+			DefaultPath: "intent_protocol.json",
+			Filters:     []mygo.FileFilter{{Name: "协议 JSON", Extensions: []string{"json"}}},
+		})
+		if err != nil || path == "" {
+			a.c.Post(func() {
+				a.busy.Set(false)
+				if err != nil {
+					a.toastError("无法保存：" + err.Error())
+				}
+			})
+			return
+		}
+		if filepath.Ext(path) == "" {
+			path += ".json"
+		}
+		if err := standquery.ExportProtocol(p, path); err != nil {
+			msg := err.Error()
+			a.c.Post(func() {
+				a.busy.Set(false)
+				a.toastError("导出协议失败：" + msg)
+			})
+			return
+		}
+		a.c.Post(func() {
+			a.busy.Set(false)
+			a.toast("已导出当前协议：" + filepath.Base(path))
+		})
+	}()
+}
+
+func (a *App) sqRestoreBuiltinProtocol() {
+	if err := standquery.RestoreBuiltinProtocol(a.sqToolDir()); err != nil {
+		a.toastError("恢复内置协议失败：" + err.Error())
+		return
+	}
+	a.sq.protocolPath.Set("")
+	a.sqReloadProtocol()
+	a.sqSaveConfigQuiet()
+	if a.sq.protocol == nil {
+		a.toastError("恢复内置协议失败：" + a.sq.protocolErr)
+		return
+	}
+	a.toast("已恢复内置协议")
 }
 
 func (a *App) sqApplyTable(t *converter.Table) {
@@ -827,7 +964,7 @@ func (a *App) standQueryView() {
 						return s.Of(s.TextColor(s.Palette.Danger))
 					}
 					return s.Of(s.TextColor(s.Palette.TextMuted))
-				}))
+				})).Tooltip(func() string { return a.sqProtocolInfo() })
 				ui.Spacer()
 				ui.Button("").Label("工具设置").Style(tableActionStyle).OnClick(func() { sq.settingsOpen.Set(true) }).Children(func() {
 					ui.Icon(iconGear).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
@@ -1101,8 +1238,16 @@ func (a *App) standQueryDialogs() {
 						ui.TextInput(sq.timeout).Placeholder("60").Label("超时").Style(s.Width(s.Fill))
 					})
 				})
-				ui.Text("协议文件路径（留空使用内置快照）").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				ui.Text("协议文件路径（留空使用已导入协议或内置快照）").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				ui.TextInput(sq.protocolPath).Placeholder("例如 D:/.../intent_protocol.json").Label("协议文件路径").Style(s.Width(s.Fill))
+				ui.Column().Style(cardStyle, s.Gap(5)).Children(func() {
+					ui.Text(func() string { return sq.protocolInfo.Get() }).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true)).Selectable()
+					ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+						ui.Button("导入协议…").Style(s.Height(28), s.FontSize(11.5)).Disabled(a.busy).OnClick(a.sqChooseImportProtocol)
+						ui.Button("导出协议…").Style(s.Height(28), s.FontSize(11.5)).Disabled(a.busy).OnClick(a.sqChooseExportProtocol)
+						ui.Button("恢复内置协议").Style(s.Height(28), s.FontSize(11.5)).Disabled(a.busy).OnClick(a.sqRestoreBuiltinProtocol)
+					})
+				})
 				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 					ui.Text("默认语言").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					ui.SelectNamed(sq.lang, []string{"de", "da"}, func(v string) string {

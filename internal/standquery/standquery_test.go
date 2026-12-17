@@ -1,6 +1,7 @@
 package standquery
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -73,6 +74,20 @@ func testProtocol() *Protocol {
 							Type: "simple", StandQuery: true, Description: "打开指定位置车窗",
 							Templates: []string{"打开[<position>]车窗"},
 							NLUValues: "position=主驾|副驾|全车",
+						}},
+					},
+					"pm25": {
+						Status: "active", Zh: "空气监测",
+						Types: []TypeBlock{{
+							Type: "simple", StandQuery: true, Description: "打开发动机 PM2.5 监测",
+							Templates: []string{"打开PM2.5监测"},
+						}},
+					},
+					"eq": {
+						Status: "active", Zh: "均衡器",
+						Types: []TypeBlock{{
+							Type: "simple", StandQuery: true, Description: "均衡器预设 EQ 设置",
+							Templates: []string{"均衡器预设EQ设置为舞曲"},
 						}},
 					},
 				},
@@ -263,7 +278,7 @@ func TestValidateSlots(t *testing.T) {
 		{"count mismatch", "播放<singer0>的歌&&singer0=eason&&singer1=jay", "数量"},
 		{"empty value", "播放<singer0>的歌&&singer0=", "为空"},
 		{"single ampersand", "播放<singer0>的歌&singer0=eason", "&&"},
-		{"foreign letter", "播放<singer0>的歌AC&&singer0=eason", "外语字母"},
+		{"foreign sentence", "播放<singer0>的歌Fenster offnen&&singer0=eason", "外语"},
 		{"literal identifier", "musicX:play", "标识符"},
 		{"duplicate mapping", "播放<singer0>的歌&&singer0=eason&&singer0=eason", "重复"},
 		{"mixed bare numbered", "从<singer>到<singer0>&&singer0=eason", "序号"},
@@ -621,7 +636,7 @@ func TestEngineShortCircuitsRepairCache(t *testing.T) {
 func TestEngineFailedAfterRepairs(t *testing.T) {
 	p := testProtocol()
 	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
-		return `{"type":"simple","stand_query":"打开车窗AC"}`, 200
+		return `{"type":"simple","stand_query":"打开Fenster offnen"}`, 200
 	})
 	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
 	rows := []RowInput{{Messages: "用户：Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}}
@@ -635,10 +650,10 @@ func TestEngineFailedAfterRepairs(t *testing.T) {
 	if f.calls.Load() != 3 {
 		t.Fatalf("server calls = %d, want 3", f.calls.Load())
 	}
-	if len(results[0].Issues) == 0 || !strings.Contains(strings.Join(results[0].Issues, "|"), "外语字母") {
+	if len(results[0].Issues) == 0 || !strings.Contains(strings.Join(results[0].Issues, "|"), "外语") {
 		t.Fatalf("issues = %v", results[0].Issues)
 	}
-	if results[0].StandQuery != "打开车窗AC" {
+	if results[0].StandQuery != "打开Fenster offnen" {
 		t.Fatalf("last candidate not kept: %q", results[0].StandQuery)
 	}
 }
@@ -795,5 +810,259 @@ func TestCacheKeyIncludesLangAndModel(t *testing.T) {
 	}
 	if a == CacheKey("m", "s", "i", "simple", "de", "h", "model", true) {
 		t.Fatal("ignore entity should change key")
+	}
+}
+
+func TestValidateChineseBodyWithProtocolLatinTokens(t *testing.T) {
+	p := testProtocol()
+	turns := []Turn{{User: "Starte PM2.5 und EQ"}}
+	// Protocol template abbreviations (PM2.5, EQ) are allowed.
+	for _, tc := range []struct{ intent, sq string }{
+		{"pm25", "打开PM2.5监测"},
+		{"eq", "均衡器预设EQ设置为舞曲"},
+	} {
+		in := ValidationInput{Service: "carControl", Intent: tc.intent, Type: "simple", StandQuery: tc.sq, Turns: turns, Lang: "de"}
+		if errs := Errors(Validate(p, in)); len(errs) != 0 {
+			t.Fatalf("protocol Latin token rejected for %s: %v", tc.intent, errs)
+		}
+	}
+	// A single unknown Latin token is only a warning (avoids killing abbreviations).
+	warnIn := ValidationInput{Service: "carControl", Intent: "open_window", Type: "simple", StandQuery: "打开车窗AC", Turns: turns, Lang: "de"}
+	issues := Validate(p, warnIn)
+	if len(Errors(issues)) != 0 || len(issues) != 1 || !issues[0].Warning {
+		t.Fatalf("single unknown Latin token should be a warning: %+v", issues)
+	}
+	// Two non-protocol Latin tokens (a foreign phrase) are an error.
+	phrase := ValidationInput{Service: "carControl", Intent: "open_window", Type: "simple", StandQuery: "打开Fenster offnen", Turns: turns, Lang: "de"}
+	if errs := Errors(Validate(p, phrase)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "外语") {
+		t.Fatalf("foreign phrase should error: %v", errs)
+	}
+	// Chinese skeleton is mandatory even when Latin tokens are allowed.
+	noCJK := ValidationInput{Service: "carControl", Intent: "pm25", Type: "simple", StandQuery: "PM2.5", Turns: turns, Lang: "de"}
+	if errs := Errors(Validate(p, noCJK)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "中文") {
+		t.Fatalf("missing CJK should error: %v", errs)
+	}
+	// Latin tokens from extracted slot values (user proper nouns) are allowed.
+	slotLatin := ValidationInput{Service: "musicX", Intent: "play", Type: "simple", StandQuery: "播放<singer0>的歌&&singer0=eason", Turns: []Turn{{User: "Spiele Eason"}}, Lang: "de"}
+	if errs := Errors(Validate(p, slotLatin)); len(errs) != 0 {
+		t.Fatalf("slot value Latin should be allowed: %v", errs)
+	}
+}
+
+func minimalProtocolBytes(standQuery bool, templates []string) []byte {
+	doc := map[string]any{
+		"schema": "intent_protocol/v9",
+		"services": map[string]any{
+			"demo": map[string]any{
+				"summary": "演示服务",
+				"allowed_slots": map[string]any{
+					"poi": map[string]any{
+						"zh": "地点", "indexed": true, "扣槽": true, "抽槽": true,
+						"zh_pool": []string{"上海"},
+					},
+				},
+				"intents": map[string]any{
+					"go": map[string]any{
+						"status": "active", "zh": "去某地",
+						"types": []any{
+							map[string]any{
+								"type": "simple", "stand_query": standQuery,
+								"description":            "导航去某地",
+								"templates":              templates,
+								"slots":                  []any{},
+								"slot_values":            map[string]any{},
+								"nlu":                    "",
+								"nlu_values":             "",
+								"infinite_slot_examples": []any{},
+								"fc_supported":           true,
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	b, _ := json.MarshalIndent(doc, "", "  ")
+	return b
+}
+
+func TestProtocolImportExportRestoreAndBehavior(t *testing.T) {
+	dir := t.TempDir()
+	builtin, err := LoadEffectiveProtocol(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if builtin.Source != SourceBuiltin || builtin.Hash == "" || len(builtin.RawJSON) == 0 {
+		t.Fatalf("builtin protocol = source %q hash %q raw %d", builtin.Source, builtin.Hash, len(builtin.RawJSON))
+	}
+
+	// Import a valid modified protocol.
+	good := minimalProtocolBytes(true, []string{"导航到<poi>"})
+	imported, err := ImportProtocol(dir, good)
+	if err != nil {
+		t.Fatalf("import valid protocol: %v", err)
+	}
+	if imported.Hash == builtin.Hash {
+		t.Fatal("modified protocol hash should differ from builtin")
+	}
+	effective, err := LoadEffectiveProtocol(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effective.Source != SourceImported || effective.Hash != imported.Hash {
+		t.Fatalf("effective = source %q hash %q, want imported %q", effective.Source, effective.Hash, imported.Hash)
+	}
+	rows := []RowInput{{Messages: "用户：导航去上海", Service: "demo", Intent: "go", Type: "simple"}}
+	plan := BuildPlan(effective, rows, "de", false)
+	if plan.Rows[0].Action != ActionCall {
+		t.Fatalf("imported intent action = %s, want call", plan.Rows[0].Action)
+	}
+	turns := []Turn{{User: "Navigiere nach Shanghai"}}
+	in := ValidationInput{Service: "demo", Intent: "go", Type: "simple", StandQuery: "导航到<poi0>&&poi0=shanghai", Turns: turns, Lang: "de"}
+	if errs := Errors(Validate(effective, in)); len(errs) != 0 {
+		t.Fatalf("imported protocol validation rejected: %v", errs)
+	}
+
+	// Export, then import the exported file into another data dir: roundtrip keeps hash and bytes.
+	exportPath := filepath.Join(dir, "exported.json")
+	if err := ExportProtocol(effective, exportPath); err != nil {
+		t.Fatal(err)
+	}
+	exported1, err := os.ReadFile(exportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(exported1, []byte("\n  \"schema\"")) {
+		t.Fatalf("export is not pretty-printed: %s", exported1[:80])
+	}
+	dir2 := t.TempDir()
+	reimported, err := ImportProtocol(dir2, exported1)
+	if err != nil {
+		t.Fatalf("reimport exported protocol: %v", err)
+	}
+	if reimported.Hash != effective.Hash {
+		t.Fatalf("roundtrip hash = %q, want %q", reimported.Hash, effective.Hash)
+	}
+	exportPath2 := filepath.Join(dir2, "exported2.json")
+	if err := ExportProtocol(reimported, exportPath2); err != nil {
+		t.Fatal(err)
+	}
+	exported2, _ := os.ReadFile(exportPath2)
+	if !bytes.Equal(exported1, exported2) {
+		t.Fatal("export/import/re-export bytes differ")
+	}
+
+	// Invalid imports must fail clearly and never overwrite the active protocol.
+	invalidCases := [][]byte{
+		[]byte(`{"schema":"wrong","services":{}}`),
+		[]byte(`not json`),
+		bytes.Replace(good, []byte(`"stand_query": true,`), []byte(``), 1),
+		bytes.Replace(good, []byte(`"templates": [`), []byte(`"templates": "oops", "old": [`), 1),
+		bytes.Replace(good, []byte(`"indexed": true,`), []byte(`"indexed": "yes",`), 1),
+	}
+	for i, bad := range invalidCases {
+		if _, err := ImportProtocol(dir, bad); err == nil {
+			t.Fatalf("invalid case %d should fail", i)
+		}
+	}
+	afterBad, err := LoadEffectiveProtocol(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterBad.Hash != effective.Hash || afterBad.Source != SourceImported {
+		t.Fatalf("invalid import overwrote active protocol: %+v", afterBad)
+	}
+
+	// Behavior follows a modified protocol: stand_query=false skips, constant template is fixed.
+	skippedProto, err := ImportProtocol(dir, minimalProtocolBytes(false, []string{"导航到<poi>"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan = BuildPlan(skippedProto, rows, "de", false)
+	if plan.Rows[0].Action != ActionSkip || plan.Rows[0].Result.Status != StatusSkipped || plan.Rows[0].Result.StandQuery != "" {
+		t.Fatalf("stand_query=false plan = %+v", plan.Rows[0])
+	}
+	fixedBytes := minimalProtocolBytes(true, []string{"去上海"})
+	fixedProto, err := ImportProtocol(dir, fixedBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan = BuildPlan(fixedProto, rows, "de", false)
+	if plan.Rows[0].Action != ActionFixed || plan.Rows[0].Result.StandQuery != "去上海" {
+		t.Fatalf("constant template plan = %+v", plan.Rows[0])
+	}
+	// Changed template text changes the derived fixed phrase and validation.
+	fixed2Proto, err := ImportProtocol(dir, minimalProtocolBytes(true, []string{"前往上海"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixedPhrase, ok := fixed2Proto.FixedStandQuery("demo", "go", "simple"); !ok || fixedPhrase != "前往上海" {
+		t.Fatalf("fixed phrase = %q ok=%v", fixedPhrase, ok)
+	}
+	badFixed := in
+	badFixed.StandQuery = "导航到<poi0>&&poi0=shanghai"
+	if errs := Errors(Validate(fixed2Proto, badFixed)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "固定话术") {
+		t.Fatalf("fixed phrase validation = %v", errs)
+	}
+
+	// External path override takes precedence and reports its source.
+	extPath := filepath.Join(t.TempDir(), "external.json")
+	if err := os.WriteFile(extPath, fixedBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ext, err := LoadEffectiveProtocol(dir, extPath)
+	if err != nil || ext.Source != SourceExternal || ext.SourcePath != extPath {
+		t.Fatalf("external protocol = %+v err=%v", ext, err)
+	}
+
+	// Restore builtin removes the imported file and returns to embedded.
+	if err := RestoreBuiltinProtocol(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(ImportedProtocolPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("imported protocol still exists: %v", err)
+	}
+	restored, err := LoadEffectiveProtocol(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Source != SourceBuiltin || restored.Hash != builtin.Hash {
+		t.Fatalf("restored = source %q hash %q", restored.Source, restored.Hash)
+	}
+}
+
+func TestProtocolChangeInvalidatesCacheKey(t *testing.T) {
+	pA, err := ParseProtocolBytes(minimalProtocolBytes(true, []string{"导航到<poi>"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pB, err := ParseProtocolBytes(minimalProtocolBytes(true, []string{"前往<poi>"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pA.Hash == pB.Hash {
+		t.Fatal("changed protocol template should change hash")
+	}
+	keyA := CacheKey("用户：去上海", "demo", "go", "simple", "de", pA.Hash, "m", false)
+	keyB := CacheKey("用户：去上海", "demo", "go", "simple", "de", pB.Hash, "m", false)
+	if keyA == keyB {
+		t.Fatal("protocol hash change should change cache key")
+	}
+
+	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
+		return `{"type":"simple","stand_query":"导航到<poi0>&&poi0=shanghai"}`, 200
+	})
+	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
+	dir := t.TempDir()
+	cache, _ := OpenCache(dir)
+	rows := []RowInput{{Messages: "用户：Navigiere nach Shanghai", Service: "demo", Intent: "go", Type: "simple"}}
+	r1 := Run(context.Background(), pA, rows, RunOptions{Client: client, Cache: cache})
+	if r1[0].Status != StatusOK || r1[0].UsedCache || f.calls.Load() != 1 {
+		t.Fatalf("first run = %+v calls=%d", r1[0], f.calls.Load())
+	}
+	cache2, _ := OpenCache(dir)
+	r2 := Run(context.Background(), pB, rows, RunOptions{Client: client, Cache: cache2})
+	if r2[0].UsedCache || f.calls.Load() != 2 {
+		t.Fatalf("protocol change should miss cache: %+v calls=%d", r2[0], f.calls.Load())
 	}
 }

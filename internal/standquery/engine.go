@@ -93,9 +93,6 @@ func planRow(p *Protocol, row RowInput, defaultLang string) RowPlan {
 	if service == "" {
 		return fail("service 为空")
 	}
-	if intent == "" && service != "chat" && service != "s0" {
-		return fail("intent 为空")
-	}
 	if _, ok := p.Service(service); !ok {
 		return fail(fmt.Sprintf("service %q 未在协议中声明", service))
 	}
@@ -118,22 +115,20 @@ func planRow(p *Protocol, row RowInput, defaultLang string) RowPlan {
 	if !ok {
 		return fail(fmt.Sprintf("type %q 不在 %s:%s 的允许集合内", typeInput, service, intent))
 	}
-	if service == "weather" {
-		if fixed, isPage := WeatherPages[intent]; isPage {
-			return RowPlan{
-				Action: ActionFixed,
-				Type:   typeInput,
-				Turns:  turns,
-				Result: Result{StandQuery: fixed, Type: typeInput, Status: StatusOK},
-			}
-		}
-	}
 	if !tb.StandQuery {
 		return RowPlan{
 			Action: ActionSkip,
 			Type:   typeInput,
 			Turns:  turns,
 			Result: Result{StandQuery: "", Type: typeInput, Status: StatusSkipped},
+		}
+	}
+	if fixed, ok := p.FixedStandQuery(service, intent, typeInput); ok {
+		return RowPlan{
+			Action: ActionFixed,
+			Type:   typeInput,
+			Turns:  turns,
+			Result: Result{StandQuery: fixed, Type: typeInput, Status: StatusOK},
 		}
 	}
 	return RowPlan{Action: ActionCall, Type: typeInput, Turns: turns}

@@ -390,3 +390,148 @@ func TestStandQueryManualColumnMapping(t *testing.T) {
 		t.Logf("saved mapping = %q", cfg.MessagesColumn)
 	}
 }
+
+func minimalProtocolFileBytes(standQuery bool, templates []string) []byte {
+	doc := map[string]any{
+		"schema": "intent_protocol/v9",
+		"services": map[string]any{
+			"demo": map[string]any{
+				"summary": "演示服务",
+				"allowed_slots": map[string]any{
+					"poi": map[string]any{"zh": "地点", "indexed": true, "扣槽": true, "抽槽": true, "zh_pool": []string{"上海"}},
+				},
+				"intents": map[string]any{
+					"go": map[string]any{
+						"status": "active", "zh": "去某地",
+						"types": []any{map[string]any{
+							"type": "simple", "stand_query": standQuery, "description": "导航去某地",
+							"templates": templates, "slots": []any{}, "slot_values": map[string]any{},
+							"nlu": "", "nlu_values": "", "infinite_slot_examples": []any{}, "fc_supported": true,
+						}},
+					},
+				},
+			},
+		},
+	}
+	b, _ := json.MarshalIndent(doc, "", "  ")
+	return b
+}
+
+func TestStandQueryProtocolImportExportRestore(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	builtinHash := a.sq.protocol.Hash
+	if a.sq.protocol.Source != standquery.SourceBuiltin {
+		t.Fatalf("initial source = %q", a.sq.protocol.Source)
+	}
+	if !strings.Contains(a.sq.protocolState.Peek(), "内置协议快照") || !strings.Contains(a.sq.protocolState.Peek(), builtinHash[:12]) {
+		t.Fatalf("protocol state = %q", a.sq.protocolState.Peek())
+	}
+
+	// Settings dialog offers the protocol actions and full hash.
+	if err := tt.Click("工具设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for _, want := range []string{"导入协议…", "导出协议…", "恢复内置协议", "Hash：" + builtinHash} {
+		if !tt.HasText(want) {
+			t.Errorf("settings lacks %q: %v", want, tt.Texts())
+		}
+	}
+
+	// Invalid file fails clearly and leaves the builtin protocol active.
+	badPath := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(badPath, []byte(`{"schema":"nope","services":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.sqImportProtocolFrom(badPath); err == nil {
+		t.Fatal("invalid protocol import should fail")
+	}
+	if a.sq.protocol == nil || a.sq.protocol.Hash != builtinHash {
+		t.Fatalf("invalid import changed active protocol: %+v", a.sq.protocol)
+	}
+	if _, err := os.Stat(standquery.ImportedProtocolPath(filepath.Join(dir, "tools", store.StandQueryTool))); !os.IsNotExist(err) {
+		t.Fatalf("invalid import wrote protocol.json: %v", err)
+	}
+
+	// Import a valid modified protocol; it takes effect immediately and is shown.
+	goodPath := filepath.Join(dir, "modified.json")
+	goodBytes := minimalProtocolFileBytes(false, []string{"导航到<poi>"})
+	if err := os.WriteFile(goodPath, goodBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.sqImportProtocolFrom(goodPath); err != nil {
+		t.Fatalf("import valid protocol: %v", err)
+	}
+	tt.Frame()
+	importedHash := a.sq.protocol.Hash
+	if importedHash == builtinHash || a.sq.protocol.Source != standquery.SourceImported {
+		t.Fatalf("imported protocol = source %q hash %q", a.sq.protocol.Source, importedHash)
+	}
+	if !strings.Contains(a.sq.protocolState.Peek(), "已导入协议") || !strings.Contains(a.sq.protocolState.Peek(), importedHash[:12]) {
+		t.Fatalf("state after import = %q", a.sq.protocolState.Peek())
+	}
+	if !strings.Contains(a.sq.protocolInfo.Peek(), importedHash) {
+		t.Fatalf("protocol info lacks full hash: %q", a.sq.protocolInfo.Peek())
+	}
+	if a.sq.protocolPath.Peek() != "" {
+		t.Fatalf("external path should be cleared after import: %q", a.sq.protocolPath.Peek())
+	}
+	// Imported protocol behavior drives planning: stand_query=false -> skipped.
+	plan := standquery.BuildPlan(a.sq.protocol, []standquery.RowInput{{Messages: "用户：去上海", Service: "demo", Intent: "go", Type: "simple"}}, "de", false)
+	if plan.Rows[0].Action != standquery.ActionSkip {
+		t.Fatalf("imported behavior not active: %+v", plan.Rows[0])
+	}
+
+	// Export current protocol as formatted JSON and re-import it.
+	exportPath := filepath.Join(dir, "exported.json")
+	if err := a.sqExportProtocolTo(exportPath); err != nil {
+		t.Fatalf("export protocol: %v", err)
+	}
+	exported, err := os.ReadFile(exportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(exported), "intent_protocol/v9") || !strings.Contains(string(exported), "\n  ") {
+		t.Fatalf("exported protocol not formatted: %s", exported[:120])
+	}
+	if err := a.sqImportProtocolFrom(exportPath); err != nil {
+		t.Fatalf("re-import exported protocol: %v", err)
+	}
+	if a.sq.protocol.Hash != importedHash {
+		t.Fatalf("roundtrip hash = %q, want %q", a.sq.protocol.Hash, importedHash)
+	}
+
+	// Restore builtin via the settings button and make sure it persists.
+	if err := tt.Click("恢复内置协议"); err != nil {
+		t.Fatalf("restore builtin: %v", err)
+	}
+	tt.Frame()
+	if a.sq.protocol == nil || a.sq.protocol.Source != standquery.SourceBuiltin || a.sq.protocol.Hash != builtinHash {
+		t.Fatalf("restored protocol = %+v", a.sq.protocol)
+	}
+	if !strings.Contains(a.sq.protocolState.Peek(), "内置协议快照") {
+		t.Fatalf("state after restore = %q", a.sq.protocolState.Peek())
+	}
+	if _, err := os.Stat(standquery.ImportedProtocolPath(filepath.Join(dir, "tools", store.StandQueryTool))); !os.IsNotExist(err) {
+		t.Fatalf("protocol.json still exists after restore: %v", err)
+	}
+
+	// Restart (new App) keeps an imported protocol active because it is persisted locally.
+	if err := a.sqImportProtocolFrom(goodPath); err != nil {
+		t.Fatal(err)
+	}
+	a2 := New()
+	tt2 := ui.NewTester(a2.View, 1400, 900)
+	tt2.Frame()
+	a2.setTool(store.StandQueryTool)
+	waitFor(t, tt2, func() bool { return a2.sq.protocol != nil })
+	if a2.sq.protocol.Source != standquery.SourceImported || a2.sq.protocol.Hash != importedHash {
+		t.Fatalf("restart did not restore imported protocol: %+v", a2.sq.protocol)
+	}
+}

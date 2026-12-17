@@ -78,11 +78,12 @@ FieldGo 是一个本地运行的**表格批处理工具集**。它把一次表�
 
 - 支持 `xlsx / xlsm / xls / csv / tsv / jsonl / json` 输入；列名自动匹配，也可在界面手动映射。
 - `messages` 支持渲染文本（`用户：…\n系统：…\n用户：…`）与 JSON 数组字符串两种形态。
-- 内嵌 `intent_protocol.json` 快照（来源 `Multilingual_Data_Process/common/data/protocol/intent_protocol.json`），可在「工具设置」填写协议文件路径覆盖；只接受 active 意图。
+- 协议唯一来源是 `intent_protocol.json`（内嵌快照来自 `Multilingual_Data_Process/common/data/protocol/intent_protocol.json`），不读取其他分散协议文件；只接受 active 意图。工具设置中提供「导入协议…」「导出协议…」「恢复内置协议」，也支持填写外部协议路径。导入前做结构校验，非法文件不会覆盖当前生效协议；合法文件保存到 `tools/stand-query/protocol.json` 并立即生效，重启后仍生效。界面展示当前协议来源（内置快照/已导入/外部路径）、schema 版本与内容 hash。
+- 所有行为从当前加载的协议数据现算，不硬编码 service/intent 特例：`stand_query` 是否必填/置空读协议布尔值；单一无占位常量模板（如固定页面话术）直接输出模板正文；槽位形态（allowed_slots 的 indexed/扣槽/抽槽、成对尾部槽）均按协议声明通用处理。
 - 工具设置页配置 Base URL、模型、API Key（界面掩码）、并发数（1–16）、超时、默认语言（de/da）、协议路径与「允许槽值不在原文（忽略实体检查）」。配置保存在 `tools/stand-query/config.json`，API Key 只写入本机应用数据目录。
 - 批量开始前弹确认框，展示总行数、跳过/不调用模型行数、缓存命中、预计调用模型次数、模型与并发数。
-- 确定性校验覆盖：service/intent/type 合法性与 stand_query 必填/置空、`【】`/协议式占位/`#`/`%`、占位符与 `&&` 映射一一对应与顺序、allowed_slots、扣槽/抽槽、indexed 连续编号、weather 日期抽槽与中文骨架、固定页面话术、主体中文（按 de/da 字符类禁外语字母）、槽值非空/小写/在 messages 中出现。
-- `stand_query=false` 的类型直接输出空 `stand_query` 并标 `skipped`；weather 页面意图直接输出固定话术。生成结果按内容哈希缓存到 `tools/stand-query/cache.jsonl`，同表重跑不重复调用模型；「重新生成」会清空缓存。
+- 确定性校验覆盖：service/intent/type 合法性与 stand_query 必填/置空、`【】`/协议式占位/`#`/`%`、占位符与 `&&` 映射一一对应与顺序、allowed_slots、扣槽/抽槽、indexed 连续编号、成对尾部槽（如 dateOrig/endDateOrig）、固定话术、中文骨架、协议模板/枚举/槽值内的拉丁缩写与专名白名单、de/da 特有字母禁用、槽值非空/小写/在 messages 中出现。
+- 生成结果按协议内容 hash、模型、输入内容等计算缓存键保存到 `tools/stand-query/cache.jsonl`，同表重跑不重复调用模型；导入/修改协议后 hash 变化，旧缓存自动不命中；「重新生成」会清空缓存。
 - 结果表预览 + 导出 `.xlsx / .csv / .tsv / .jsonl / .json`，在原始列顺序末尾追加 `stand_query`、`type`、`status`、`issues` 四列。生成完成与导出都会写入 `tools/stand-query/runs/` 运行记录。
 - 输出状态：`ok`、`repaired`（经过回灌修复）、`skipped`（短路跳过）、`failed`（保留最后候选并写明全部 issues）。
 
@@ -122,6 +123,7 @@ FieldGo 的持久化数据围绕三个概念组织：
       runs/                    导出运行记录
     stand-query/               stand_query 生成工具
       config.json              LLM、协议路径、语言与列映射配置（含本机 API Key）
+      protocol.json            导入的 intent_protocol.json（可选）
       cache.jsonl              内容哈希结果缓存
       workspace.json / projects/ / runs/
   legacy/                      旧版扁平文件迁移后的归档

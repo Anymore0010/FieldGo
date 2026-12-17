@@ -15,6 +15,11 @@ type Issue struct {
 	Warning bool
 }
 
+type slotMapping struct {
+	key   string
+	value string
+}
+
 // ValidationInput is one candidate label plus the conversation it came from.
 type ValidationInput struct {
 	Service      string
@@ -30,6 +35,7 @@ var (
 	placeholderRE = regexp.MustCompile(`<([^<>]*)>`)
 	hanRE         = regexp.MustCompile(`\p{Han}`)
 	singleAmpRE   = regexp.MustCompile(`^[A-Za-z_\p{Han}][A-Za-z0-9_\p{Han}]*\d*=`)
+	latinTokenRE  = regexp.MustCompile(`\p{Latin}+`)
 )
 
 var foldMap = strings.NewReplacer(
@@ -108,15 +114,11 @@ func Validate(p *Protocol, in ValidationInput) []Issue {
 	}
 
 	if strings.TrimSpace(sq) != "" {
-		issues = append(issues, validateShape(p, block, service, intent, sq, lang, in.Turns, in.IgnoreEntity)...)
+		issues = append(issues, validateShape(p, block, def, tb, service, intent, typeCode, sq, lang, in.Turns, in.IgnoreEntity)...)
 	}
 
-	if service == "weather" {
-		if fixed, isPage := WeatherPages[intent]; isPage {
-			if sq != fixed {
-				add(fmt.Sprintf("weather 页面意图的 stand_query 必须为固定话术「%s」", fixed))
-			}
-		}
+	if fixed, ok := p.FixedStandQuery(service, intent, typeCode); ok && sq != fixed {
+		add(fmt.Sprintf("当前 intent/type 的 stand_query 必须为固定话术「%s」", fixed))
 	}
 	return issues
 }
@@ -145,7 +147,7 @@ func Messages(issues []Issue) []string {
 	return out
 }
 
-func validateShape(p *Protocol, block *ServiceBlock, service, intent, sq, lang string, turns []Turn, ignoreEntity bool) []Issue {
+func validateShape(p *Protocol, block *ServiceBlock, def *IntentDef, tb *TypeBlock, service, intent, typeCode, sq, lang string, turns []Turn, ignoreEntity bool) []Issue {
 	var issues []Issue
 	add := func(msg string) { issues = append(issues, Issue{Message: msg}) }
 	warn := func(msg string) { issues = append(issues, Issue{Message: msg, Warning: true}) }
@@ -201,11 +203,7 @@ func validateShape(p *Protocol, block *ServiceBlock, service, intent, sq, lang s
 	uniqueNames := uniqueStrings(names)
 
 	// && assignments.
-	type mapping struct {
-		key   string
-		value string
-	}
-	var mapped []mapping
+	var mapped []slotMapping
 	mappedSet := map[string]bool{}
 	for _, part := range parts {
 		if part == "" {
@@ -238,7 +236,7 @@ func validateShape(p *Protocol, block *ServiceBlock, service, intent, sq, lang s
 			continue
 		}
 		mappedSet[key] = true
-		mapped = append(mapped, mapping{key: key, value: value})
+		mapped = append(mapped, slotMapping{key: key, value: value})
 	}
 	mappedKeys := make([]string, len(mapped))
 	for i, m := range mapped {
@@ -355,11 +353,6 @@ func validateShape(p *Protocol, block *ServiceBlock, service, intent, sq, lang s
 					add(fmt.Sprintf("槽位 %s 必须按模板首次出现顺序从 0 连续编号（此处应为 %s）", key, expected))
 				}
 			}
-			if service == "mapU" && fam == "poi" {
-				if len(keys) == 0 || keys[0] != "poi0" {
-					add("mapU 的 POI 槽必须从 poi0 开始，包括单个 POI")
-				}
-			}
 		} else {
 			for _, key := range keys {
 				if SlotIndex(key) != "" {
@@ -369,33 +362,53 @@ func validateShape(p *Protocol, block *ServiceBlock, service, intent, sq, lang s
 		}
 	}
 
-	// Weather-specific rules.
-	if service == "weather" {
-		if !hanRE.MatchString(without) {
-			add("weather 的 stand_query 必须使用中文语义骨架")
+	// Paired tail slots (derived from slot key naming, not from service): a
+	// mapped endXxx family whose matching start pair exists in allowed_slots
+	// must be preceded by its paired start key.
+	pos := map[string]int{}
+	for i, k := range mappedKeys {
+		pos[k] = i
+	}
+	for _, key := range mappedKeys {
+		fam := SlotFamily(key)
+		if !strings.HasPrefix(fam, "end") || len(fam) <= len("end") {
+			continue
 		}
-		pos := map[string]int{}
-		for i, k := range mappedKeys {
-			pos[k] = i
+		rem := strings.TrimPrefix(fam, "end")
+		startFam := lowerFirst(rem)
+		if _, ok := p.Slot(service, startFam); !ok {
+			continue
 		}
-		for _, key := range mappedKeys {
-			if SlotFamily(key) != "endDateOrig" {
-				continue
-			}
-			suffix := SlotIndex(key)
-			start := "dateOrig" + suffix
-			startPos, okStart := pos[start]
-			endPos := pos[key]
-			if !okStart || startPos > endPos {
-				add("endDateOrig 需要前置且成对的 dateOrig")
-			}
+		suffix := SlotIndex(key)
+		start := startFam + suffix
+		startPos, okStart := pos[start]
+		endPos := pos[key]
+		if !okStart || startPos > endPos {
+			add(fmt.Sprintf("%s 需要前置且成对的 %s", fam, startFam))
 		}
 	}
 
-	// The Chinese body after removing placeholders must not contain foreign
-	// letters. && values stay in their original language.
-	if bad := foreignLetter(without, lang); bad != "" {
-		add(fmt.Sprintf("stand_query 主体必须为中文，不得包含外语字母（发现 %q）", bad))
+	// The Chinese body after removing placeholders must contain a Chinese
+	// skeleton; && values stay in their original language.
+	if !hanRE.MatchString(without) {
+		add("stand_query 主体必须包含中文（中文骨架）")
+	}
+	if bad := specialLetter(without, lang); bad != "" {
+		add(fmt.Sprintf("stand_query 主体不得包含 %s 特有字母 %q", lang, bad))
+	}
+	allowedLatin := allowTokens(p, block, def, tb, mapped)
+	var disallowed []string
+	for _, tok := range latinTokenRE.FindAllString(without, -1) {
+		lower := strings.ToLower(tok)
+		if allowedLatin[lower] {
+			continue
+		}
+		disallowed = append(disallowed, tok)
+	}
+	if len(disallowed) >= 2 {
+		add(fmt.Sprintf("stand_query 主体疑似包含协议模板之外的整句外语：%s", strings.Join(disallowed, " ")))
+	} else if len(disallowed) == 1 {
+		warn(fmt.Sprintf("stand_query 主体含协议模板之外的拉丁词 %q（请确认是否为允许的缩写或专名）", disallowed[0]))
 	}
 
 	// Slot values must appear in the conversation (unless exempted).
@@ -432,20 +445,61 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-func foreignLetter(s, lang string) string {
+func specialLetter(s, lang string) string {
+	set := "äöüßÄÖÜ"
+	if lang == "da" {
+		set = "æøåÆØÅ"
+	}
 	for _, r := range s {
-		switch lang {
-		case "da":
-			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || strings.ContainsRune("ÆØÅæøå", r) {
-				return string(r)
-			}
-		default:
-			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || strings.ContainsRune("ÄÖÜäöüß", r) {
-				return string(r)
-			}
+		if strings.ContainsRune(set, r) {
+			return string(r)
 		}
 	}
 	return ""
+}
+
+func addLatinTokens(dst map[string]bool, texts ...string) {
+	for _, text := range texts {
+		for _, tok := range latinTokenRE.FindAllString(text, -1) {
+			dst[strings.ToLower(tok)] = true
+		}
+	}
+}
+
+// allowTokens collects the Latin tokens permitted in the Chinese skeleton: the
+// current service/intent/type protocol text (templates, description,
+// slot_values, nlu_values, slot zh pools) plus the current row's extracted
+// slot values (proper nouns from the user's utterance).
+func allowTokens(p *Protocol, block *ServiceBlock, def *IntentDef, tb *TypeBlock, mapped []slotMapping) map[string]bool {
+	allowed := map[string]bool{}
+	if block != nil {
+		addLatinTokens(allowed, block.Summary)
+		for name, spec := range block.AllowedSlots {
+			addLatinTokens(allowed, name, spec.Zh)
+			addLatinTokens(allowed, spec.ZhPool...)
+		}
+	}
+	if def != nil {
+		addLatinTokens(allowed, def.Zh, def.Category)
+	}
+	if tb != nil {
+		addLatinTokens(allowed, tb.Description, tb.NLUValues)
+		addLatinTokens(allowed, tb.Slots...)
+		addLatinTokens(allowed, tb.InfiniteSlotExamples...)
+		for _, tpl := range tb.Templates {
+			addLatinTokens(allowed, tpl)
+			if block != nil {
+				addLatinTokens(allowed, DisplayTemplate(tpl, block.AllowedSlots))
+			}
+		}
+		for k, v := range tb.SlotValues {
+			addLatinTokens(allowed, k, v)
+		}
+	}
+	for _, m := range mapped {
+		addLatinTokens(allowed, m.key, m.value)
+	}
+	return allowed
 }
 
 // NormalizeLang maps a row or global language code to de/da.
@@ -455,4 +509,15 @@ func NormalizeLang(lang string) string {
 		return "da"
 	}
 	return "de"
+}
+
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	if r[0] >= 'A' && r[0] <= 'Z' {
+		r[0] += 'a' - 'A'
+	}
+	return string(r)
 }
