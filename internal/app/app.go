@@ -56,43 +56,43 @@ type App struct {
 	appearance    *ui.Signal[int]
 	tab           *ui.Signal[int]
 
-	seq               int64
-	sourcePaths       []string
-	sessionSample     string
-	sessionMerge      string
-	savedRules        []converter.Rule
-	ruleID            string
-	ruleName          string
-	ruleBuiltin       bool
-	ready             bool
+	seq           int64
+	sourcePaths   []string
+	sessionSample string
+	sessionMerge  string
+	savedRules    []converter.Rule
+	ruleID        string
+	ruleName      string
+	ruleBuiltin   bool
+	ready         bool
 	// convertSessionLoaded records that the table-convert session has been
 	// restored once; saveSessionNow must not overwrite the stored session
 	// before that happens (for example on a stand_query startup).
 	convertSessionLoaded bool
-	rulesDirty        bool
-	persistTimer      *time.Timer
-	persistMu         sync.Mutex
-	settingsTimer     *time.Timer
-	settingsMu        sync.Mutex
-	settingsDirty     bool
-	pageEl            ui.Element
-	pageSet           bool
-	pageInitPending   bool
-	pageScroll        *ui.ScrollState
-	pageFrac          *ui.Signal[float32]
-	pageAnimating     bool
-	pageTarget        float32
-	tabThumb          *ui.Signal[ui.Point]
-	draggingThumb     *ui.Signal[bool]
-	maximized         *ui.Signal[bool]
-	tabKeepScroll     bool
-	thumbDragged      bool
-	ruleDragging      bool
-	jsonFieldDragging bool
-	vw                *ui.Signal[float32]
-	vh                *ui.Signal[float32]
-	settingsPage      *ui.Signal[int]
-	tool              *ui.Signal[string]
+	rulesDirty           bool
+	persistTimer         *time.Timer
+	persistMu            sync.Mutex
+	settingsTimer        *time.Timer
+	settingsMu           sync.Mutex
+	settingsDirty        bool
+	pageEl               ui.Element
+	pageSet              bool
+	pageInitPending      bool
+	pageScroll           *ui.ScrollState
+	pageFrac             *ui.Signal[float32]
+	pageAnimating        bool
+	pageTarget           float32
+	tabThumb             *ui.Signal[ui.Point]
+	draggingThumb        *ui.Signal[bool]
+	maximized            *ui.Signal[bool]
+	tabKeepScroll        bool
+	thumbDragged         bool
+	ruleDragging         bool
+	jsonFieldDragging    bool
+	vw                   *ui.Signal[float32]
+	vh                   *ui.Signal[float32]
+	settingsPage         *ui.Signal[int]
+	tool                 *ui.Signal[string]
 
 	ruleNameOpen    *ui.Signal[bool]
 	ruleNameValue   *ui.Signal[string]
