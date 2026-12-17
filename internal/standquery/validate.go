@@ -36,6 +36,9 @@ var (
 	hanRE         = regexp.MustCompile(`\p{Han}`)
 	singleAmpRE   = regexp.MustCompile(`^[A-Za-z_\p{Han}][A-Za-z0-9_\p{Han}]*\d*=`)
 	latinTokenRE  = regexp.MustCompile(`\p{Latin}+`)
+	// Letters from non-Latin, non-Han scripts that must never appear in the
+	// Chinese body outside placeholders/&& values.
+	foreignScriptRE = regexp.MustCompile(`[\p{Cyrillic}\p{Greek}\p{Arabic}\p{Hebrew}\p{Thai}\p{Devanagari}\p{Hiragana}\p{Katakana}\p{Hangul}]`)
 )
 
 var foldMap = strings.NewReplacer(
@@ -62,7 +65,7 @@ func Fold(s, lang string) string {
 		b.WriteRune(r)
 	}
 	out := foldMap.Replace(b.String())
-	if lang == "da" {
+	if NormalizeLang(lang) == "da-DK" {
 		out = strings.ReplaceAll(out, "aa", "a")
 	}
 	return out
@@ -393,14 +396,20 @@ func validateShape(p *Protocol, block *ServiceBlock, def *IntentDef, tb *TypeBlo
 	if !hanRE.MatchString(without) {
 		add("stand_query 主体必须包含中文（中文骨架）")
 	}
-	if bad := specialLetter(without, lang); bad != "" {
-		add(fmt.Sprintf("stand_query 主体不得包含 %s 特有字母 %q", lang, bad))
+	if foreign := foreignScriptRE.FindString(without); foreign != "" {
+		add(fmt.Sprintf("stand_query 主体不得包含非中文语种字符 %q（槽位与 && 值除外）", foreign))
 	}
 	allowedLatin := allowTokens(p, block, def, tb, mapped)
 	var disallowed []string
 	for _, tok := range latinTokenRE.FindAllString(without, -1) {
 		lower := strings.ToLower(tok)
 		if allowedLatin[lower] {
+			continue
+		}
+		if hasNonASCIILatin(tok) {
+			// A Latin word with language-specific letters (ä, å, é, ł, ø…)
+			// is a strong signal of a foreign word rather than an abbreviation.
+			add(fmt.Sprintf("stand_query 主体不得包含协议模板之外的外语字母词 %q", tok))
 			continue
 		}
 		disallowed = append(disallowed, tok)
@@ -445,17 +454,13 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-func specialLetter(s, lang string) string {
-	set := "äöüßÄÖÜ"
-	if lang == "da" {
-		set = "æøåÆØÅ"
-	}
+func hasNonASCIILatin(s string) bool {
 	for _, r := range s {
-		if strings.ContainsRune(set, r) {
-			return string(r)
+		if r > 0x7F && unicode.Is(unicode.Latin, r) {
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 func addLatinTokens(dst map[string]bool, texts ...string) {
@@ -500,15 +505,6 @@ func allowTokens(p *Protocol, block *ServiceBlock, def *IntentDef, tb *TypeBlock
 		addLatinTokens(allowed, m.key, m.value)
 	}
 	return allowed
-}
-
-// NormalizeLang maps a row or global language code to de/da.
-func NormalizeLang(lang string) string {
-	l := strings.ToLower(strings.TrimSpace(lang))
-	if l == "da" || l == "danish" || l == "丹麦语" {
-		return "da"
-	}
-	return "de"
 }
 
 func lowerFirst(s string) string {

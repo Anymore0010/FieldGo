@@ -16,12 +16,10 @@ const (
 )
 
 // RowInput is one input row after column mapping. UID groups rows into one
-// conversation; Text is this row's user utterance and System is the optional
-// assistant reply used once the row becomes history for a later turn.
+// conversation; Text is this row's user utterance.
 type RowInput struct {
 	UID     string
 	Text    string
-	System  string
 	Service string
 	Intent  string
 	Type    string
@@ -88,7 +86,18 @@ func planRow(p *Protocol, row RowInput, ctx RowContext, defaultLang string) RowP
 	if lang == "" {
 		lang = defaultLang
 	}
-	lang = NormalizeLang(lang)
+	normalizedLang, okLang := LookupLang(lang)
+	if !okLang {
+		turns := ctx.Turns
+		contextText := RenderMessages(turns)
+		return RowPlan{
+			Action:  ActionError,
+			Turns:   turns,
+			Context: contextText,
+			Result:  Result{Status: StatusFailed, Issues: []string{fmt.Sprintf("未知语种 %q", lang)}},
+		}
+	}
+	lang = normalizedLang
 	if ctx.Err != "" {
 		return RowPlan{Action: ActionError, Result: Result{Status: StatusFailed, Issues: []string{"上下文无效：" + ctx.Err}}}
 	}

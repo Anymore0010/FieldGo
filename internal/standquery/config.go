@@ -26,7 +26,6 @@ type Config struct {
 	IgnoreEntity   bool   `json:"ignore_entity,omitempty"`
 	UIDColumn      string `json:"uid_column,omitempty"`
 	TextColumn     string `json:"text_column,omitempty"`
-	SystemColumn   string `json:"system_column,omitempty"`
 	ServiceColumn  string `json:"service_column,omitempty"`
 	IntentColumn   string `json:"intent_column,omitempty"`
 	TypeColumn     string `json:"type_column,omitempty"`
@@ -42,7 +41,7 @@ func DefaultConfig() Config {
 		Model:          "deepseek-flash",
 		Concurrency:    4,
 		TimeoutSeconds: 60,
-		Language:       "de",
+		Language:       DefaultLanguage,
 	}
 }
 
@@ -73,7 +72,6 @@ func (c *Config) Normalize() {
 	c.ProtocolPath = strings.TrimSpace(c.ProtocolPath)
 	c.UIDColumn = strings.TrimSpace(c.UIDColumn)
 	c.TextColumn = strings.TrimSpace(c.TextColumn)
-	c.SystemColumn = strings.TrimSpace(c.SystemColumn)
 	c.ServiceColumn = strings.TrimSpace(c.ServiceColumn)
 	c.IntentColumn = strings.TrimSpace(c.IntentColumn)
 	c.TypeColumn = strings.TrimSpace(c.TypeColumn)

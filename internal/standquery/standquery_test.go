@@ -180,7 +180,7 @@ func TestEmbeddedProtocolLoads(t *testing.T) {
 
 func TestBuildContextsByUID(t *testing.T) {
 	rows := []RowInput{
-		{UID: "u1", Text: "Öffne das Fenster", System: "Welches Fenster?"},
+		{UID: "u1", Text: "Öffne das Fenster"},
 		{UID: "u2", Text: "Wie spät ist es?"},
 		{UID: "u1", Text: "Das linke"},
 		{UID: "", Text: "Hallo"},
@@ -191,20 +191,16 @@ func TestBuildContextsByUID(t *testing.T) {
 	if len(ctxs) != len(rows) {
 		t.Fatalf("contexts = %d", len(ctxs))
 	}
-	// Second turn of u1 carries the first turn and its system reply as history.
-	if len(ctxs[2].Turns) != 2 || ctxs[2].Turns[0].User != "Öffne das Fenster" || ctxs[2].Turns[0].System != "Welches Fenster?" || ctxs[2].Turns[1].User != "Das linke" || ctxs[2].Turns[1].System != "" {
+	// Second turn of u1 carries the first turn as user history (no system reply).
+	if len(ctxs[2].Turns) != 2 || ctxs[2].Turns[0].User != "Öffne das Fenster" || ctxs[2].Turns[0].System != "" || ctxs[2].Turns[1].User != "Das linke" || ctxs[2].Turns[1].System != "" {
 		t.Fatalf("u1 turn2 context = %+v", ctxs[2].Turns)
 	}
 	if got := CurrentQuery(ctxs[2].Turns); got != "Das linke" {
 		t.Fatalf("current query = %q", got)
 	}
 	hist := History(ctxs[2].Turns)
-	if len(hist) != 2 || hist[0]["content"] != "Öffne das Fenster" || hist[1]["role"] != "assistant" || hist[1]["content"] != "Welches Fenster?" {
+	if len(hist) != 1 || hist[0]["content"] != "Öffne das Fenster" {
 		t.Fatalf("history = %+v", hist)
-	}
-	// Current turn never includes its own system reply.
-	if ctxs[0].Turns[0].System != "" {
-		t.Fatalf("first turn system should be ignored in its own context: %+v", ctxs[0].Turns)
 	}
 	// Empty uid rows are independent single-turn contexts.
 	if len(ctxs[3].Turns) != 1 || len(ctxs[4].Turns) != 1 || ctxs[3].Turns[0].User != "Hallo" || ctxs[4].Turns[0].User != "Wie geht es dir?" {
@@ -404,6 +400,74 @@ func TestValidateDanishAndGermanLetterSets(t *testing.T) {
 	daSlot := ValidationInput{Service: "musicX", Intent: "play", Type: "simple", StandQuery: "播放<singer0>的歌&&singer0=søren", Turns: []Turn{{User: "Spiele soren"}}, Lang: "da"}
 	if errs := Errors(Validate(p, daSlot)); len(errs) != 0 {
 		t.Fatalf("fold should match soren vs søren: %v", errs)
+	}
+}
+
+func TestLanguageListMatchesAutoEval(t *testing.T) {
+	want := []struct{ code, label string }{
+		{"en-US", "英语"}, {"ru-RU", "俄语"}, {"ar-SA", "阿拉伯语"}, {"th-TH", "泰语"},
+		{"ja-JP", "日语"}, {"ms-MY", "马来语"}, {"id-ID", "印尼语"}, {"de-DE", "德语"},
+		{"fr-FR", "法语"}, {"es-ES", "西班牙语"}, {"pt-PT", "葡萄牙语"}, {"it-IT", "意大利语"},
+		{"pl-PL", "波兰语"}, {"da-DK", "丹麦语"}, {"nl-NL", "荷兰语"}, {"nb-NO", "挪威语"},
+		{"sv-SE", "瑞典语"}, {"sl-SI", "斯洛文尼亚语"}, {"zh-CN", "中文"},
+	}
+	if len(Languages) != len(want) {
+		t.Fatalf("languages = %d, want %d", len(Languages), len(want))
+	}
+	for i, w := range want {
+		if Languages[i].Code != w.code || Languages[i].Label != w.label {
+			t.Fatalf("language %d = %+v, want %s/%s", i, Languages[i], w.code, w.label)
+		}
+		if got := NormalizeLang(w.code); got != w.code {
+			t.Fatalf("NormalizeLang(%q) = %q", w.code, got)
+		}
+		if got := LanguageLabel(w.code); got != w.label {
+			t.Fatalf("LanguageLabel(%q) = %q", w.code, got)
+		}
+	}
+	for input, wantCode := range map[string]string{
+		"de": "de-DE", "da": "da-DK", "en": "en-US", "zh": "zh-CN", "ja": "ja-JP",
+		"德语": "de-DE", "日语": "ja-JP", "German": "de-DE", "da_dk": "da-DK",
+	} {
+		if got := NormalizeLang(input); got != wantCode {
+			t.Fatalf("NormalizeLang(%q) = %q, want %q", input, got, wantCode)
+		}
+	}
+	// Unknown values fall back to the default only for config normalization.
+	if got := NormalizeLang("xx-XX"); got != DefaultLanguage {
+		t.Fatalf("unknown fallback = %q", got)
+	}
+	// A row with an explicit unknown language fails instead of silently using de.
+	p := testProtocol()
+	plan := BuildPlan(p, []RowInput{{Text: "x", Service: "chat", Lang: "xx-XX"}}, DefaultLanguage, false)
+	if plan.Rows[0].Action != ActionError || !strings.Contains(strings.Join(plan.Rows[0].Result.Issues, "|"), "未知语种") {
+		t.Fatalf("unknown row language plan = %+v", plan.Rows[0])
+	}
+}
+
+func TestValidateForeignScriptsAndLetters(t *testing.T) {
+	p := testProtocol()
+	turns := []Turn{{User: "Öffne das Fenster"}}
+	for _, tc := range []struct {
+		name, sq, lang string
+	}{
+		{"russian", "打开окно", "ru-RU"},
+		{"arabic", "打开نافذة", "ar-SA"},
+		{"thai", "打开หน้าต่าง", "th-TH"},
+		{"kana", "打开まど", "ja-JP"},
+		{"hangul", "打开창문", "ko-KR"},
+		{"french accent", "打开fenêtre", "fr-FR"},
+		{"german umlaut", "打开Fensterä", "de-DE"},
+	} {
+		errs := Errors(Validate(p, ValidationInput{Service: "carControl", Intent: "open_window", Type: "simple", StandQuery: tc.sq, Turns: turns, Lang: tc.lang}))
+		if len(errs) == 0 {
+			t.Errorf("%s: expected foreign script/letter error for %q", tc.name, tc.sq)
+		}
+	}
+	// A language's own letters inside a slot value remain legal.
+	slot := ValidationInput{Service: "musicX", Intent: "play", Type: "simple", StandQuery: "播放<singer0>的歌&&singer0=françois", Turns: []Turn{{User: "Spiele françois"}}, Lang: "fr-FR"}
+	if errs := Errors(Validate(p, slot)); len(errs) != 0 {
+		t.Fatalf("slot value accented letters should be allowed: %v", errs)
 	}
 }
 
@@ -647,7 +711,7 @@ func TestUIDContextSentToModel(t *testing.T) {
 	})
 	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
 	rows := []RowInput{
-		{UID: "u1", Text: "Öffne das Fenster", System: "Welches Fenster?", Service: "carControl", Intent: "open_window", Type: "simple"},
+		{UID: "u1", Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"},
 		{UID: "u2", Text: "Spiele Eason", Service: "musicX", Intent: "play", Type: "simple"},
 		{UID: "u1", Text: "Das linke", Service: "carControl", Intent: "open_window", Type: "simple"},
 	}
@@ -658,7 +722,7 @@ func TestUIDContextSentToModel(t *testing.T) {
 	if len(payloads) != 3 {
 		t.Fatalf("payloads = %d, want 3", len(payloads))
 	}
-	// Row 3 (second turn of u1) must carry row 1 as history with its system reply.
+	// Row 3 (second turn of u1) must carry row 1 as user history.
 	var third map[string]any
 	if err := json.Unmarshal([]byte(payloads[2]), &third); err != nil {
 		t.Fatalf("payload json: %v (%s)", err, payloads[2])
@@ -667,12 +731,11 @@ func TestUIDContextSentToModel(t *testing.T) {
 		t.Fatalf("second turn current_query = %v", third["current_query"])
 	}
 	hist, _ := third["history"].([]any)
-	if len(hist) != 2 {
+	if len(hist) != 1 {
 		t.Fatalf("second turn history = %v", third["history"])
 	}
 	first, _ := hist[0].(map[string]any)
-	second, _ := hist[1].(map[string]any)
-	if first["role"] != "user" || first["content"] != "Öffne das Fenster" || second["role"] != "assistant" || second["content"] != "Welches Fenster?" {
+	if first["role"] != "user" || first["content"] != "Öffne das Fenster" {
 		t.Fatalf("second turn history content = %v", hist)
 	}
 	// Row 2 (different uid) is a single-turn context.
@@ -754,7 +817,7 @@ func TestConfigAndCacheFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.BaseURL != "https://api.deepseek.com/v1" || cfg.Model != "deepseek-flash" || cfg.Concurrency != 4 || cfg.TimeoutSeconds != 60 || cfg.Language != "de" {
+	if cfg.BaseURL != "https://api.deepseek.com/v1" || cfg.Model != "deepseek-flash" || cfg.Concurrency != 4 || cfg.TimeoutSeconds != 60 || cfg.Language != "de-DE" {
 		t.Fatalf("defaults = %+v", cfg)
 	}
 	cfg.APIKey = "local-secret"
@@ -768,7 +831,7 @@ func TestConfigAndCacheFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.APIKey != "local-secret" || loaded.Concurrency != 16 || loaded.TimeoutSeconds != 60 || loaded.Language != "da" {
+	if loaded.APIKey != "local-secret" || loaded.Concurrency != 16 || loaded.TimeoutSeconds != 60 || loaded.Language != "da-DK" {
 		t.Fatalf("normalized = %+v", loaded)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "config.json")); err != nil {

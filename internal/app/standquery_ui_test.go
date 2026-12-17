@@ -83,7 +83,7 @@ func TestStandQueryToolSwitcherAndSettings(t *testing.T) {
 	a.sq.apiKey.Set("sk-local-test")
 	a.sq.concurrency.Set("8")
 	a.sq.timeout.Set("30")
-	a.sq.lang.Set("da")
+	a.sq.lang.Set("ja-JP")
 	if err := tt.Click("保存"); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestStandQueryToolSwitcherAndSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.BaseURL != "http://127.0.0.1:9999/v1" || cfg.Model != "test-model" || cfg.APIKey != "sk-local-test" || cfg.Concurrency != 8 || cfg.TimeoutSeconds != 30 || cfg.Language != "da" {
+	if cfg.BaseURL != "http://127.0.0.1:9999/v1" || cfg.Model != "test-model" || cfg.APIKey != "sk-local-test" || cfg.Concurrency != 8 || cfg.TimeoutSeconds != 30 || cfg.Language != "ja-JP" {
 		t.Fatalf("saved config = %+v", cfg)
 	}
 	// Repository itself must not contain the key (config is only in app data).

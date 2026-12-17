@@ -21,9 +21,7 @@ type RowContext struct {
 // rows sharing a non-empty uid are turns of one conversation (in table order),
 // so row i's context is the earlier same-uid rows as history followed by row i
 // itself as the final turn. Rows with an empty uid are independent single-turn
-// conversations. When a row has a non-empty system column, that reply follows
-// its user text once the row becomes history for a later turn; the final turn
-// never carries a system reply.
+// conversations. Turns do not carry system replies.
 func BuildContexts(rows []RowInput) []RowContext {
 	out := make([]RowContext, len(rows))
 	histories := map[string][]Turn{}
@@ -43,7 +41,7 @@ func BuildContexts(rows []RowInput) []RowContext {
 		turns = append(turns, hist...)
 		turns = append(turns, Turn{User: text})
 		out[i] = RowContext{Turns: turns}
-		histories[uid] = append(hist, Turn{User: text, System: row.System})
+		histories[uid] = append(hist, Turn{User: text})
 	}
 	return out
 }
