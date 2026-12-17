@@ -21,7 +21,8 @@ type RowContext struct {
 // rows sharing a non-empty uid are turns of one conversation (in table order),
 // so row i's context is the earlier same-uid rows as history followed by row i
 // itself as the final turn. Rows with an empty uid are independent single-turn
-// conversations. Turns do not carry system replies.
+// conversations. Input tables carry no system replies, so Turn.System stays
+// empty; RenderMessages keeps the empty 系统: line for every non-final turn.
 func BuildContexts(rows []RowInput) []RowContext {
 	out := make([]RowContext, len(rows))
 	histories := map[string][]Turn{}
@@ -46,19 +47,10 @@ func BuildContexts(rows []RowInput) []RowContext {
 	return out
 }
 
-// MessagesText joins every user and system utterance, the same text the
+// MessagesText returns the canonical rendered conversation text that the
 // training-side checker searches for slot values.
 func MessagesText(turns []Turn) string {
-	parts := make([]string, 0, len(turns)*2)
-	for _, t := range turns {
-		if t.User != "" {
-			parts = append(parts, t.User)
-		}
-		if t.System != "" {
-			parts = append(parts, t.System)
-		}
-	}
-	return strings.Join(parts, "\n")
+	return RenderMessages(turns)
 }
 
 // CurrentQuery returns the last user utterance.
@@ -72,13 +64,13 @@ func CurrentQuery(turns []Turn) string {
 }
 
 // History returns prior rounds as role/content pairs for the prompt payload.
+// Every prior round keeps its assistant entry, empty when the table has no
+// system reply, so multi-turn round boundaries are not lost.
 func History(turns []Turn) []map[string]string {
 	out := make([]map[string]string, 0, len(turns)*2)
 	for _, t := range turns[:maxInt(0, len(turns)-1)] {
 		out = append(out, map[string]string{"role": "user", "content": t.User})
-		if t.System != "" {
-			out = append(out, map[string]string{"role": "assistant", "content": t.System})
-		}
+		out = append(out, map[string]string{"role": "assistant", "content": t.System})
 	}
 	return out
 }
@@ -98,14 +90,24 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// RenderMessages turns rounds back into the multiline review text.
+// RenderMessages turns rounds into the canonical context text used by the
+// training pipeline (step0_build_query.py): one 用户:<text> line per turn,
+// each non-final turn followed by a 系统: line (empty when the table has no
+// system reply), and the final turn with no system line. The colon is ASCII
+// and no space follows 系统:.
 func RenderMessages(turns []Turn) string {
-	lines := make([]string, 0, len(turns)*2)
-	for _, t := range turns {
-		lines = append(lines, "用户："+t.User)
-		if t.System != "" {
-			lines = append(lines, "系统："+t.System)
+	var b strings.Builder
+	for i, t := range turns {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString("用户:")
+		b.WriteString(t.User)
+		if i < len(turns)-1 {
+			b.WriteByte('\n')
+			b.WriteString("系统:")
+			b.WriteString(t.System)
 		}
 	}
-	return strings.Join(lines, "\n")
+	return b.String()
 }

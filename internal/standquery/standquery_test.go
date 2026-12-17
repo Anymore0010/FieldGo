@@ -198,8 +198,19 @@ func TestBuildContextsByUID(t *testing.T) {
 	if got := CurrentQuery(ctxs[2].Turns); got != "Das linke" {
 		t.Fatalf("current query = %q", got)
 	}
+	// Canonical multi-turn context keeps an empty 系统: line after every
+	// non-final turn, using ASCII colon and no trailing space.
+	if got, want := RenderMessages(ctxs[2].Turns), "用户:Öffne das Fenster\n系统:\n用户:Das linke"; got != want {
+		t.Fatalf("canonical context = %q, want %q", got, want)
+	}
+	if got, want := MessagesText(ctxs[2].Turns), "用户:Öffne das Fenster\n系统:\n用户:Das linke"; got != want {
+		t.Fatalf("MessagesText = %q, want %q", got, want)
+	}
+	if got, want := RenderMessages(ctxs[0].Turns), "用户:Öffne das Fenster"; got != want {
+		t.Fatalf("single-turn canonical context = %q, want %q", got, want)
+	}
 	hist := History(ctxs[2].Turns)
-	if len(hist) != 1 || hist[0]["content"] != "Öffne das Fenster" {
+	if len(hist) != 2 || hist[0]["role"] != "user" || hist[0]["content"] != "Öffne das Fenster" || hist[1]["role"] != "assistant" || hist[1]["content"] != "" {
 		t.Fatalf("history = %+v", hist)
 	}
 	// Empty uid rows are independent single-turn contexts.
@@ -481,7 +492,7 @@ func TestPromptAndParseLabel(t *testing.T) {
 		t.Fatalf("messages = %+v", msgs)
 	}
 	sys := msgs[0].Content
-	for _, want := range []string{"播放<singer0>的歌", "找一下<singer0>的歌", "allowed_slots", "singer", "必须从允许的 type 集合", "stand_query 不得含 #", "history", "current_query"} {
+	for _, want := range []string{"播放<singer0>的歌", "找一下<singer0>的歌", "allowed_slots", "singer", "必须从允许的 type 集合", "stand_query 不得含 #", "context", "history", "current_query"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
@@ -493,8 +504,33 @@ func TestPromptAndParseLabel(t *testing.T) {
 	if payload["current_query"] != "Seine berühmten Lieder" {
 		t.Fatalf("payload = %v", payload)
 	}
-	if hist, _ := payload["history"].([]any); len(hist) != 1 {
+	if got, want := payload["context"], "用户:Spiele Eason\n系统:\n用户:Seine berühmten Lieder"; got != want {
+		t.Fatalf("payload context = %q, want %q", got, want)
+	}
+	hist, _ := payload["history"].([]any)
+	if len(hist) != 2 {
 		t.Fatalf("history = %v", payload["history"])
+	}
+	if h0, _ := hist[0].(map[string]any); h0["role"] != "user" || h0["content"] != "Spiele Eason" {
+		t.Fatalf("history[0] = %v", hist[0])
+	}
+	if h1, _ := hist[1].(map[string]any); h1["role"] != "assistant" || h1["content"] != "" {
+		t.Fatalf("history[1] = %v", hist[1])
+	}
+	// Three-turn context keeps every empty system round in both payload forms.
+	three := BuildMessages(p, PromptRequest{
+		Service: "musicX", Intent: "play", TypeInput: "simple", Lang: "de",
+		Turns: []Turn{{User: "t1"}, {User: "t2"}, {User: "t3"}},
+	})
+	var threePayload map[string]any
+	if err := json.Unmarshal([]byte(three[1].Content), &threePayload); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := threePayload["context"], "用户:t1\n系统:\n用户:t2\n系统:\n用户:t3"; got != want {
+		t.Fatalf("three-turn context = %q, want %q", got, want)
+	}
+	if h, _ := threePayload["history"].([]any); len(h) != 4 {
+		t.Fatalf("three-turn history = %v", threePayload["history"])
 	}
 	noSQ := BuildMessages(p, PromptRequest{Service: "musicX", Intent: "with_stand", TypeInput: "knowledge", Lang: "de", Turns: []Turn{{User: "x"}}})
 	if !strings.Contains(noSQ[0].Content, `必须为空字符串`) {
@@ -730,13 +766,20 @@ func TestUIDContextSentToModel(t *testing.T) {
 	if third["current_query"] != "Das linke" {
 		t.Fatalf("second turn current_query = %v", third["current_query"])
 	}
+	if got, want := third["context"], "用户:Öffne das Fenster\n系统:\n用户:Das linke"; got != want {
+		t.Fatalf("second turn context = %q, want %q", got, want)
+	}
 	hist, _ := third["history"].([]any)
-	if len(hist) != 1 {
+	if len(hist) != 2 {
 		t.Fatalf("second turn history = %v", third["history"])
 	}
 	first, _ := hist[0].(map[string]any)
 	if first["role"] != "user" || first["content"] != "Öffne das Fenster" {
 		t.Fatalf("second turn history content = %v", hist)
+	}
+	reply, _ := hist[1].(map[string]any)
+	if reply["role"] != "assistant" || reply["content"] != "" {
+		t.Fatalf("second turn empty system round = %v", hist[1])
 	}
 	// Row 2 (different uid) is a single-turn context.
 	var secondRow map[string]any
@@ -745,6 +788,9 @@ func TestUIDContextSentToModel(t *testing.T) {
 	}
 	if secondRow["current_query"] != "Spiele Eason" {
 		t.Fatalf("u2 current_query = %v", secondRow["current_query"])
+	}
+	if secondRow["context"] != "用户:Spiele Eason" {
+		t.Fatalf("u2 context = %v", secondRow["context"])
 	}
 	if h, _ := secondRow["history"].([]any); len(h) != 0 {
 		t.Fatalf("u2 history should be empty: %v", secondRow["history"])

@@ -35,10 +35,6 @@ type sqProgress struct {
 	Canceled bool
 }
 
-type sqResultsState struct {
-	Rows []standquery.Result
-}
-
 type sqPlanInfo struct {
 	Total       int
 	Skipped     int
@@ -48,11 +44,34 @@ type sqPlanInfo struct {
 	Concurrency int
 }
 
+// sqPreviewRow is one input row shown in the live preview table.
+type sqPreviewRow struct {
+	UID     string
+	Text    string
+	Service string
+	Intent  string
+	Type    string
+	Lang    string
+	Context string
+}
+
+// sqPreviewKey decides when the preview table is rebuilt: only when the
+// input table or a column mapping changes. Result updates never rebuild it,
+// so scroll position and mounted rows stay in place.
+type sqPreviewKey struct {
+	Table       *converter.Table
+	UID         string
+	Text        string
+	Service     string
+	Intent      string
+	Type        string
+	Lang        string
+	DefaultLang string
+}
+
 // standQueryState holds the stand_query tool's signals and run state.
 type standQueryState struct {
 	table         *ui.Signal[*converter.Table]
-	results       *ui.Signal[*sqResultsState]
-	resultsVer    *ui.Signal[int]
 	progress      *ui.Signal[sqProgress]
 	running       *ui.Signal[bool]
 	settingsOpen  *ui.Signal[bool]
@@ -70,6 +89,9 @@ type standQueryState struct {
 	lang         *ui.Signal[string]
 	ignoreEntity *ui.Signal[bool]
 	contextTexts []string
+	previewRows  []sqPreviewRow
+	rowResults   []*ui.Signal[standquery.Result]
+	previewTable *ui.TableElement[int, int]
 
 	uidCol    *ui.Signal[string]
 	textCol   *ui.Signal[string]
@@ -89,8 +111,7 @@ type standQueryState struct {
 	pendingPlan       standquery.BatchPlan
 	pendingClearCache bool
 
-	resultData   []standquery.Result
-	lastSnapshot time.Time
+	resultData []standquery.Result
 
 	cancelMu sync.Mutex
 	cancel   context.CancelFunc
@@ -100,8 +121,6 @@ func newStandQueryState() *standQueryState {
 	def := standquery.DefaultConfig()
 	return &standQueryState{
 		table:         ui.NewSignal[*converter.Table](nil),
-		results:       ui.NewSignal(&sqResultsState{}),
-		resultsVer:    ui.NewSignal(0),
 		progress:      ui.NewSignal(sqProgress{}),
 		running:       ui.NewSignal(false),
 		settingsOpen:  ui.NewSignal(false),
@@ -134,17 +153,40 @@ func (a *App) sqToolDir() string {
 	return dir
 }
 
+// clearResults drops generated results but keeps the preview table mounted;
+// each row signal returns to the pending placeholder.
 func (sq *standQueryState) clearResults() {
-	sq.results.Set(&sqResultsState{})
-	sq.resultsVer.Update(func(v int) int { return v + 1 })
+	sq.resultData = nil
+	sq.syncRowResults()
 }
 
 func (sq *standQueryState) resultsRows() []standquery.Result {
-	st := sq.results.Get()
-	if st == nil {
-		return nil
+	return sq.resultData
+}
+
+// syncRowResults pushes resultData into the per-row result signals without
+// rebuilding the table.
+func (sq *standQueryState) syncRowResults() {
+	for i, sig := range sq.rowResults {
+		if i < len(sq.resultData) {
+			sig.Set(sq.resultData[i])
+		} else {
+			sig.Set(standquery.Result{})
+		}
 	}
-	return st.Rows
+}
+
+func (sq *standQueryState) previewKey() sqPreviewKey {
+	return sqPreviewKey{
+		Table:       sq.table.Get(),
+		UID:         sq.uidCol.Get(),
+		Text:        sq.textCol.Get(),
+		Service:     sq.svcCol.Get(),
+		Intent:      sq.intentCol.Get(),
+		Type:        sq.typeCol.Get(),
+		Lang:        sq.langCol.Get(),
+		DefaultLang: sq.lang.Get(),
+	}
 }
 
 func (sq *standQueryState) gatherConfig() standquery.Config {
@@ -403,7 +445,6 @@ func (a *App) sqApplyTable(t *converter.Table) {
 	sq := a.sq
 	sq.table.Set(t)
 	sq.clearResults()
-	sq.resultData = nil
 	sq.progress.Set(sqProgress{})
 	a.sqAutoMatchColumns(t)
 	a.sqRefreshContexts()
@@ -413,8 +454,8 @@ func (a *App) sqApplyTable(t *converter.Table) {
 	}
 }
 
-// sqRefreshContexts precomputes each row's cumulative uid/text context for the
-// result preview (and lets a mapping change show the right context).
+// sqRefreshContexts precomputes each row's canonical cumulative uid/text
+// context for the preview and lets a mapping change show the right context.
 func (a *App) sqRefreshContexts() {
 	sq := a.sq
 	t := sq.table.Peek()
@@ -443,6 +484,221 @@ func (a *App) sqRefreshContexts() {
 		}
 	}
 	sq.contextTexts = texts
+}
+
+func (a *App) sqMissingRequiredMapping(t *converter.Table, key sqPreviewKey) []string {
+	var missing []string
+	for _, req := range []struct{ label, name string }{
+		{"text", key.Text},
+		{"service", key.Service},
+		{"intent", key.Intent},
+	} {
+		name := strings.TrimSpace(req.name)
+		if name == "" {
+			missing = append(missing, req.label)
+		} else if t.Column(name) < 0 {
+			missing = append(missing, fmt.Sprintf("%s（列 %q 不存在）", req.label, name))
+		}
+	}
+	return missing
+}
+
+// sqPreviewBody renders the live preview table for the current input table
+// and column mapping. It rebuilds only when sqPreviewKey changes; result
+// updates drive per-row signals inside the mounted cells.
+func (a *App) sqPreviewBody(key sqPreviewKey) {
+	sq := a.sq
+	t := key.Table
+	if t == nil || len(t.Fields) == 0 {
+		sq.previewRows = nil
+		sq.contextTexts = nil
+		sq.rowResults = nil
+		sq.previewTable = nil
+		return
+	}
+	missing := a.sqMissingRequiredMapping(t, key)
+	if len(missing) > 0 {
+		sq.previewRows = nil
+		sq.contextTexts = nil
+		sq.rowResults = nil
+		sq.previewTable = nil
+		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
+			ui.Column().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(520)).Children(func() {
+				ui.Text("请先完成必需列映射：text、service、intent").Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+				ui.Text("缺少："+strings.Join(missing, "、")+"。uid、type、lang 可选；映射完成后这里会实时预览每行上下文与结果占位。").Style(hintStyle, s.TextAlign(s.Center))
+			})
+		})
+		return
+	}
+	col := func(name string) int {
+		if strings.TrimSpace(name) == "" {
+			return -1
+		}
+		return t.Column(name)
+	}
+	uidIdx, textIdx, svcIdx, intentIdx, typeIdx, langIdx := col(key.UID), col(key.Text), col(key.Service), col(key.Intent), col(key.Type), col(key.Lang)
+	rows := make([]standquery.RowInput, len(t.Rows))
+	for i, row := range t.Rows {
+		rows[i] = standquery.RowInput{
+			UID:     cellAt(row, uidIdx),
+			Text:    cellAt(row, textIdx),
+			Service: cellAt(row, svcIdx),
+			Intent:  cellAt(row, intentIdx),
+			Type:    cellAt(row, typeIdx),
+			Lang:    cellAt(row, langIdx),
+		}
+	}
+	contexts := standquery.BuildContexts(rows)
+	previewRows := make([]sqPreviewRow, len(rows))
+	contextTexts := make([]string, len(rows))
+	for i := range rows {
+		contextText := ""
+		if contexts[i].Err == "" {
+			contextText = standquery.RenderMessages(contexts[i].Turns)
+		}
+		contextTexts[i] = contextText
+		previewRows[i] = sqPreviewRow{
+			UID:     rows[i].UID,
+			Text:    rows[i].Text,
+			Service: rows[i].Service,
+			Intent:  rows[i].Intent,
+			Type:    rows[i].Type,
+			Lang:    rows[i].Lang,
+			Context: contextText,
+		}
+	}
+	sigs := make([]*ui.Signal[standquery.Result], len(rows))
+	for i := range sigs {
+		var init standquery.Result
+		if i < len(sq.resultData) {
+			init = sq.resultData[i]
+		}
+		sigs[i] = ui.NewSignalFunc[standquery.Result](init, nil)
+	}
+	sq.previewRows = previewRows
+	sq.contextTexts = contextTexts
+	sq.rowResults = sigs
+
+	if len(previewRows) == 0 {
+		sq.previewTable = nil
+		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
+			ui.Text("输入表没有数据行").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
+		})
+		return
+	}
+	items := make([]int, len(previewRows))
+	for i := range items {
+		items[i] = i
+	}
+	cols := []ui.TableColumn{
+		{Title: "#", Width: 44, RowHeader: true, Fixed: true, Frozen: true},
+		{Title: "输入上下文", ID: "context", Width: 230, MinWidth: 120},
+		{Title: "uid", ID: "uid", Width: 90, MinWidth: 56},
+		{Title: "text", ID: "text", Width: 180, MinWidth: 80},
+		{Title: "service", ID: "service", Width: 110, MinWidth: 70},
+		{Title: "intent", ID: "intent", Width: 130, MinWidth: 80},
+		{Title: "type", ID: "input_type", Width: 84, MinWidth: 56},
+		{Title: "lang", ID: "lang", Width: 78, MinWidth: 56},
+		{Title: "stand_query", ID: "stand_query", Width: 280, MinWidth: 160},
+		{Title: "type（结果）", ID: "result_type", Width: 92, MinWidth: 70},
+		{Title: "status", ID: "status", Width: 88, MinWidth: 72},
+		{Title: "issues", ID: "issues", Width: 260, MinWidth: 120},
+	}
+	mutedCell := func(v string, size float32) {
+		if strings.TrimSpace(v) == "" {
+			ui.Text("—").Style(s.FontSize(size), s.TextColor(s.Palette.TextMuted))
+			return
+		}
+		ui.Text(v).Style(s.FontSize(size), s.SingleLine(true)).Tooltip(v)
+	}
+	tbl := ui.Table(items, func(i int) int { return i }, cols, func(i, col int) {
+		row := previewRows[i]
+		resSig := sigs[i]
+		switch col {
+		case 0:
+			ui.Text(strconv.Itoa(i+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
+		case 1:
+			if strings.TrimSpace(row.Context) == "" {
+				ui.Text("—").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			} else {
+				ui.Text(row.Context).Style(s.FontSize(11), s.MaxLines(2)).Tooltip(row.Context)
+			}
+		case 2:
+			mutedCell(row.UID, 11)
+		case 3:
+			mutedCell(row.Text, 11)
+		case 4:
+			mutedCell(row.Service, 11)
+		case 5:
+			mutedCell(row.Intent, 11)
+		case 6:
+			mutedCell(row.Type, 11)
+		case 7:
+			mutedCell(row.Lang, 11)
+		case 8:
+			ui.Text(func() string {
+				v := resSig.Get().StandQuery
+				if strings.TrimSpace(v) == "" {
+					return "—"
+				}
+				return v
+			}).Style(s.FontSize(11.5), s.SingleLine(true), s.Dynamic(func() s.Attr {
+				if strings.TrimSpace(resSig.Get().StandQuery) == "" {
+					return s.Of(s.TextColor(s.Palette.TextMuted))
+				}
+				return s.Of()
+			})).Tooltip(func() string { return resSig.Get().StandQuery })
+		case 9:
+			ui.Text(func() string {
+				v := resSig.Get().Type
+				if v == "" {
+					return "—"
+				}
+				return v
+			}).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
+		case 10:
+			ui.Text(func() string {
+				label := resSig.Get().Status
+				if label == "" {
+					label = "待生成"
+				}
+				return statusLabelZh(label)
+			}).Style(s.FontSize(11), s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
+				status := resSig.Get().Status
+				switch status {
+				case standquery.StatusOK:
+					return s.Of(s.TextColor(s.Palette.Success))
+				case standquery.StatusRepaired:
+					return s.Of(s.TextColor(s.Palette.Warning))
+				case standquery.StatusFailed:
+					return s.Of(s.TextColor(s.Palette.Danger))
+				default:
+					return s.Of(s.TextColor(s.Palette.TextMuted))
+				}
+			})).Tooltip(func() string {
+				if v := resSig.Get().Status; v != "" {
+					return v
+				}
+				return "待生成"
+			})
+		case 11:
+			ui.Text(func() string {
+				r := resSig.Get()
+				if len(r.Issues) == 0 {
+					return "—"
+				}
+				return strings.Join(r.Issues, "；")
+			}).Style(s.FontSize(11), s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
+				if resSig.Get().Status == standquery.StatusFailed {
+					return s.Of(s.TextColor(s.Palette.Danger))
+				}
+				return s.Of(s.TextColor(s.Palette.TextMuted))
+			})).Tooltip(func() string { return strings.Join(resSig.Get().Issues, "\n") })
+		}
+	}).RowHeight(44).VirtualColumns().RowLabel(func(i int) string {
+		return fmt.Sprintf("第 %d 行", i+1)
+	}).Label("stand_query 结果预览").Style(s.Width(s.Fill), s.Grow(1))
+	sq.previewTable = tbl
 }
 
 func normalizeColumnName(s string) string {
@@ -725,8 +981,7 @@ func (a *App) sqConfirmStart() {
 	sq.cancel = cancel
 	sq.cancelMu.Unlock()
 	sq.resultData = make([]standquery.Result, len(rows))
-	sq.lastSnapshot = time.Time{}
-	sq.results.Set(&sqResultsState{})
+	sq.syncRowResults()
 	sq.progress.Set(sqProgress{Total: len(rows), Running: true})
 	sq.running.Set(true)
 	started := time.Now()
@@ -761,6 +1016,9 @@ func (a *App) sqOnResult(index int, res standquery.Result, done, total int) {
 	if index >= 0 && index < len(sq.resultData) {
 		sq.resultData[index] = res
 	}
+	if index >= 0 && index < len(sq.rowResults) {
+		sq.rowResults[index].Set(res)
+	}
 	p := sq.progress.Peek()
 	p.Done = done
 	if p.Total == 0 {
@@ -778,30 +1036,23 @@ func (a *App) sqOnResult(index int, res standquery.Result, done, total int) {
 		p.Failed++
 	}
 	sq.progress.Set(p)
-	now := time.Now()
-	if done >= total || now.Sub(sq.lastSnapshot) >= 120*time.Millisecond {
-		sq.lastSnapshot = now
-		a.sqPublishResults()
-	}
 }
 
+// sqPublishResults pushes the current resultData into the per-row signals
+// without rebuilding the table, so scroll position is preserved.
 func (a *App) sqPublishResults() {
 	sq := a.sq
 	if len(sq.resultData) == 0 {
 		sq.clearResults()
 		return
 	}
-	snap := make([]standquery.Result, len(sq.resultData))
-	copy(snap, sq.resultData)
-	sq.results.Set(&sqResultsState{Rows: snap})
-	sq.resultsVer.Update(func(v int) int { return v + 1 })
+	sq.syncRowResults()
 }
 
 func (a *App) sqFinish(results []standquery.Result, started time.Time, table *converter.Table, inputPath string) {
 	sq := a.sq
 	sq.resultData = make([]standquery.Result, len(results))
 	copy(sq.resultData, results)
-	sq.lastSnapshot = time.Now()
 	a.sqPublishResults()
 	canceled := false
 	sq.cancelMu.Lock()
@@ -1089,7 +1340,7 @@ func (a *App) standQueryView() {
 									return "（未映射）"
 								}
 								return v
-							}).Label(label).Style(inputStyle, s.Width(150), s.MinWidth(0)).OnChange(a.sqOnMappingChanged)
+							}).Label(label).Style(inputStyle, s.Width(140), s.MinWidth(0)).OnChange(a.sqOnMappingChanged)
 						})
 					}
 					ui.Row().Style(s.Gap(10), s.Align(s.End), s.Wrap(true)).Children(func() {
@@ -1101,10 +1352,10 @@ func (a *App) standQueryView() {
 						colSelect("lang 列（可选）", sq.langCol, false)
 						ui.Column().Style(s.Gap(2)).Children(func() {
 							ui.Text("默认语言").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
-							ui.SelectNamed(sq.lang, languageOptions(), languageOptionLabel).Label("默认语言").Style(inputStyle, s.Width(160)).OnChange(a.sqOnMappingChanged)
+							ui.SelectNamed(sq.lang, languageOptions(), languageOptionLabel).Label("默认语言").Style(inputStyle, s.Width(150)).OnChange(a.sqOnMappingChanged)
 						})
+						ui.Checkbox(sq.ignoreEntity, "允许槽值不在原文（忽略实体检查）").Style(s.FontSize(10.5)).OnChange(a.sqOnMappingChanged)
 					})
-					ui.Checkbox(sq.ignoreEntity, "允许槽值不在原文（忽略实体检查）").Style(s.FontSize(10.5)).OnChange(a.sqOnMappingChanged)
 				})
 			})
 		})
@@ -1167,93 +1418,10 @@ func (a *App) sqResultPanel() {
 				return fmt.Sprintf("模型 %s · 并发 %s", sq.model.Get(), sq.concurrency.Get())
 			}).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.DynamicOn(sq.resultsVer.Get, func(_ int) {
-			a.sqResultTable()
+		ui.DynamicOn(func() sqPreviewKey { return sq.previewKey() }, func(key sqPreviewKey) {
+			a.sqPreviewBody(key)
 		})
 	})
-}
-
-func (a *App) sqResultTable() {
-	sq := a.sq
-	results := sq.resultsRows()
-	if len(results) == 0 {
-		ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24)).Children(func() {
-			ui.Column().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Text("尚未生成").Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
-				ui.Text("确认列映射和工具设置后，点击「开始生成」。").Style(hintStyle)
-			})
-		})
-		return
-	}
-	items := make([]int, len(results))
-	for i := range items {
-		items[i] = i
-	}
-	cols := []ui.TableColumn{
-		{Title: "#", Width: 44, RowHeader: true, Fixed: true, Frozen: true},
-		{Title: "输入上下文", ID: "context", Width: 230, MinWidth: 120},
-		{Title: "stand_query", ID: "stand_query", Width: 300, MinWidth: 160},
-		{Title: "type", ID: "type", Width: 92, MinWidth: 70},
-		{Title: "status", ID: "status", Width: 88, MinWidth: 72},
-		{Title: "issues", ID: "issues", Width: 280, MinWidth: 120},
-	}
-	ui.Table(items, func(i int) int { return i }, cols, func(i, col int) {
-		r := results[i]
-		switch col {
-		case 0:
-			ui.Text(strconv.Itoa(i+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
-		case 1:
-			v := ""
-			if i < len(sq.contextTexts) {
-				v = sq.contextTexts[i]
-			}
-			v = strings.ReplaceAll(v, "\n", " / ")
-			if strings.TrimSpace(v) == "" {
-				ui.Text("—").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-			} else {
-				ui.Text(v).Style(s.FontSize(11), s.SingleLine(true)).Tooltip(v)
-			}
-		case 2:
-			if r.StandQuery == "" {
-				ui.Text("—").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-			} else {
-				ui.Text(r.StandQuery).Style(s.FontSize(11.5), s.SingleLine(true)).Tooltip(r.StandQuery)
-			}
-		case 3:
-			ui.Text(r.Type).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
-		case 4:
-			label := r.Status
-			if label == "" {
-				label = "待生成"
-			}
-			ui.Text(statusLabelZh(label)).Style(s.FontSize(11), s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
-				switch label {
-				case standquery.StatusOK:
-					return s.Of(s.TextColor(s.Palette.Success))
-				case standquery.StatusRepaired:
-					return s.Of(s.TextColor(s.Palette.Warning))
-				case standquery.StatusFailed:
-					return s.Of(s.TextColor(s.Palette.Danger))
-				default:
-					return s.Of(s.TextColor(s.Palette.TextMuted))
-				}
-			})).Tooltip(label)
-		case 5:
-			text := strings.Join(r.Issues, "；")
-			if text == "" {
-				ui.Text("—").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-			} else {
-				ui.Text(text).Style(s.FontSize(11), s.SingleLine(true)).Style(s.Dynamic(func() s.Attr {
-					if r.Status == standquery.StatusFailed {
-						return s.Of(s.TextColor(s.Palette.Danger))
-					}
-					return s.Of(s.TextColor(s.Palette.TextMuted))
-				})).Tooltip(strings.Join(r.Issues, "\n"))
-			}
-		}
-	}).RowHeight(34).VirtualColumns().RowLabel(func(i int) string {
-		return fmt.Sprintf("第 %d 行", i+1)
-	}).Label("stand_query 结果预览").Style(s.Width(s.Fill), s.Grow(1))
 }
 
 func statusLabelZh(status string) string {

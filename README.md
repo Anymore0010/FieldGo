@@ -77,7 +77,7 @@ FieldGo 是一个本地运行的**表格批处理工具集**。它把一次表�
 工具 ID 为 `stand-query`，标题「stand_query 生成」。它读取一张含 `uid`、`text`、`service`、`intent`（可选 `type`、`lang`）列的表格，按 `uid` 把同一会话的多行 `text` 依次拼接成多轮上下文，逐行生成训练数据字段 `stand_query`，做确定性校验并在失败时自动把错误回灌模型修复（最多 2 轮）。
 
 - 支持 `xlsx / xlsm / xls / csv / tsv / jsonl / json` 输入；列名自动匹配，也可在界面手动映射（每个映射框上方有可见字段标签）。
-- 上下文规则：同一非空 `uid` 的多行按表格行序视为一轮对话，第 i 行的上下文 = 该 `uid` 前面各行 `text`（作为历史轮）+ 本行 `text`（最后一轮）；`uid` 为空的行各自作为独立单轮；`text` 为空的行报错。`type` / `lang` 可留空（`lang` 留空用全局默认）。
+- 上下文规则：同一非空 `uid` 的多行按表格行序视为一轮对话，第 i 行的上下文 = 该 `uid` 前面各行 `text`（作为历史轮）+ 本行 `text`（最后一轮）；`uid` 为空的行各自作为独立单轮；`text` 为空的行报错。`type` / `lang` 可留空（`lang` 留空用全局默认）。上下文按实际训练链路格式渲染为多行文本：`用户:<text>`，每个非末轮后跟一行空 `系统:`（冒号为英文半角，末轮不带 system）；同一份文本用于界面预览/悬浮提示、缓存键、槽值出现校验和送模型上下文。
 - 语种支持 AutoEval 平台全语种列表（与 `AutoEval/app/locales.py` 的 `LOCALES` 一致）：`en-US / ru-RU / ar-SA / th-TH / ja-JP / ms-MY / id-ID / de-DE / fr-FR / es-ES / pt-PT / it-IT / pl-PL / da-DK / nl-NL / nb-NO / sv-SE / sl-SI / zh-CN`；`lang` 列和全局默认接受完整代码、短代码（如 `de`/`da`/`en`/`ja`）、中文语种名或英文名，统一归一为完整代码；行内未知语种会报错而不是静默回退。
 - 协议唯一来源是 `intent_protocol.json`（内嵌快照来自 `Multilingual_Data_Process/common/data/protocol/intent_protocol.json`），不读取其他分散协议文件；只接受 active 意图。工具设置中提供「导入协议…」「导出协议…」「恢复内置协议」，也支持填写外部协议路径。导入前做结构校验，非法文件不会覆盖当前生效协议；合法文件保存到 `tools/stand-query/protocol.json` 并立即生效，重启后仍生效。界面展示当前协议来源（内置快照/已导入/外部路径）、schema 版本与内容 hash。
 - 所有行为从当前加载的协议数据现算，不硬编码 service/intent 特例：`stand_query` 是否必填/置空读协议布尔值；单一无占位常量模板（如固定页面话术）直接输出模板正文；槽位形态（allowed_slots 的 indexed/扣槽/抽槽、成对尾部槽）均按协议声明通用处理。
@@ -85,6 +85,7 @@ FieldGo 是一个本地运行的**表格批处理工具集**。它把一次表�
 - 批量开始前弹确认框，展示总行数、跳过/不调用模型行数、缓存命中、预计调用模型次数、模型与并发数。
 - 确定性校验覆盖：service/intent/type/lang 合法性（行内未知语种报错）、stand_query 必填/置空、`【】`/协议式占位/`#`/`%`、占位符与 `&&` 映射一一对应与顺序、allowed_slots、扣槽/抽槽、indexed 连续编号、成对尾部槽（如 dateOrig/endDateOrig）、固定话术、中文骨架、协议模板/枚举/槽值内的拉丁缩写与专名白名单、槽值外禁非 ASCII 拉丁变音字母词及其他语种脚本字符（俄语/阿拉伯语/泰语/日语假名/韩语等）、槽值非空/小写/在拼接后的上下文原文中出现。
 - 生成结果按协议内容 hash、模型、输入内容等计算缓存键保存到 `tools/stand-query/cache.jsonl`，同表重跑不重复调用模型；导入/修改协议后 hash 变化，旧缓存自动不命中；「重新生成」会清空缓存。
+- 映射完成后下方立即实时预览每行输入上下文（canonical 多行格式）、`uid` / `text` / `service` / `intent` / `type` / `lang` 映射值和结果列占位，无需先点「开始生成」；必需映射缺失时给出明确提示。生成中和生成完成时按行更新单元格，不重建表格、不重置滚动位置；输入上下文单元格保留换行并以多行悬浮提示显示完整内容。
 - 结果表预览 + 导出 `.xlsx / .csv / .tsv / .jsonl / .json`：输出 `stand_query`、`type`、`status`、`issues` 四列——若原表已有同名列（例如输入已含 `type` 或 `stand_query`）则原地覆盖，不产生重复表头；缺少的列追加在原始列顺序末尾。生成完成与导出都会写入 `tools/stand-query/runs/` 运行记录。
 - 关闭应用后重新打开会恢复上次使用的工具（`app.json` 的 `tool` 字段），stand_query 页面同时恢复上次的输入表和工具配置。
 - 输出状态：`ok`、`repaired`（经过回灌修复）、`skipped`（短路跳过）、`failed`（保留最后候选并写明全部 issues）。

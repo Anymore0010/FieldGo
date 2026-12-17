@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -178,6 +179,11 @@ func TestStandQueryGenerateCacheExport(t *testing.T) {
 	}
 	if !tt.HasText("列映射") || !tt.HasText("开始生成") || !tt.HasText("uid 列（拼接上下文）") || !tt.HasText("text 列（必填）") {
 		t.Fatalf("page after import missing controls/labels: %v", tt.Texts())
+	}
+	// The preview table appears immediately after mappings match, before any
+	// run is requested, with canonical context and pending result placeholders.
+	if !tt.HasText("输入上下文") || !tt.HasText("stand_query") || !tt.HasText("待生成") || !tt.HasText("用户:Öffne das Fenster") || !tt.HasText("open_weather") {
+		t.Fatalf("live preview missing after import: %v", tt.Texts())
 	}
 
 	// Request starts with a confirmation dialog showing the estimate.
@@ -554,8 +560,11 @@ func TestStandQueryPreviewClearsOnNewTable(t *testing.T) {
 	if tt.HasText("旧结果文本") {
 		t.Fatalf("old preview remained after importing a new table: %v", tt.Texts())
 	}
-	if tt.HasText("尚未生成") == false {
-		t.Fatalf("new table should show empty result state: %v", tt.Texts())
+	if !tt.HasText("用户:Hallo") || !tt.HasText("待生成") {
+		t.Fatalf("new table should show a fresh pending preview: %v", tt.Texts())
+	}
+	if tt.HasText("尚未生成") {
+		t.Fatalf("new table preview should be live instead of empty: %v", tt.Texts())
 	}
 }
 
@@ -586,6 +595,170 @@ func TestActiveToolRestoredOnReopen(t *testing.T) {
 	a3 := New()
 	if a3.tool.Peek() != store.ConvertTool {
 		t.Fatalf("tool after switching back = %q", a3.tool.Peek())
+	}
+}
+
+func TestStandQueryLivePreviewMappingAndTooltip(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	src := writeTempCSV(t, dir, "mapped-preview.csv",
+		"编号,话语,服务,意图,类型,语种\n"+
+			"u1,Öffne das Fenster,carControl,open_window,simple,de\n"+
+			"u1,Das linke,carControl,open_window,simple,de\n")
+	tbl, err := converter.Load(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	// Required text mapping is missing: show a clear prompt, not a blank/crash.
+	if !tt.HasText("请先完成必需列映射：text、service、intent") || !tt.HasText("缺少：text") {
+		t.Fatalf("missing-mapping prompt absent: %v", tt.Texts())
+	}
+	// Mapping signals drive the live preview without a run or an explicit refresh.
+	a.sq.uidCol.Set("编号")
+	a.sq.textCol.Set("话语")
+	a.sq.svcCol.Set("服务")
+	a.sq.intentCol.Set("意图")
+	a.sq.typeCol.Set("类型")
+	a.sq.langCol.Set("语种")
+	tt.Frame()
+	want1 := "用户:Öffne das Fenster"
+	want2 := "用户:Öffne das Fenster\n系统:\n用户:Das linke"
+	if len(a.sq.previewRows) != 2 || a.sq.previewRows[0].Context != want1 || a.sq.previewRows[1].Context != want2 {
+		t.Fatalf("preview contexts = %+v", a.sq.previewRows)
+	}
+	if !tt.HasText(want2) {
+		t.Fatalf("canonical multiline context not rendered: %v", tt.Texts())
+	}
+	for _, want := range []string{"输入上下文", "uid", "text", "service", "intent", "type", "lang", "stand_query", "status", "issues", "carControl", "open_window", "simple", "de", "待生成"} {
+		if !tt.HasText(want) {
+			t.Errorf("preview lacks %q", want)
+		}
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, " / 系统") || strings.Contains(text, " / 用户") {
+			t.Fatalf("context was flattened with slash: %q", text)
+		}
+	}
+	// Hovering shows the complete multiline context in the tooltip as well.
+	if err := tt.Hover(want2); err != nil {
+		t.Fatalf("hover context cell: %v", err)
+	}
+	tt.Advance(700 * time.Millisecond)
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == want2 {
+			count++
+		}
+	}
+	if count < 2 {
+		t.Fatalf("tooltip did not show full multiline context (count=%d): %v", count, tt.Texts())
+	}
+}
+
+func TestStandQueryIncrementalResultsKeepScroll(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	var b strings.Builder
+	b.WriteString("uid,text,service,intent,type,lang\n")
+	for i := range 60 {
+		fmt.Fprintf(&b, "u%d,Text %d,carControl,open_window,simple,de\n", i, i)
+	}
+	tbl, err := converter.Load(writeTempCSV(t, dir, "many.csv", b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	table := a.sq.previewTable
+	if table == nil || len(a.sq.previewRows) != 60 {
+		t.Fatalf("preview not built: table=%v rows=%d", table != nil, len(a.sq.previewRows))
+	}
+	table.Rows.ScrollBy(600)
+	tt.Frame()
+	first, _ := table.Rows.Visible()
+	if first == 0 {
+		t.Fatalf("table did not scroll: visible=%d", first)
+	}
+	a.sq.resultData = make([]standquery.Result, 60)
+	a.sq.syncRowResults()
+	tt.Frame()
+	// A row above the viewport changes: the table must not rebuild or jump.
+	a.sqOnResult(0, standquery.Result{StandQuery: "顶部结果", Type: "simple", Status: standquery.StatusOK}, 1, 60)
+	tt.Frame()
+	if a.sq.previewTable != table {
+		t.Fatal("preview table was rebuilt on a row result update")
+	}
+	if got, _ := table.Rows.Visible(); got != first {
+		t.Fatalf("scroll jumped after offscreen row update: first %d -> %d", first, got)
+	}
+	// A visible row changes in place.
+	a.sqOnResult(first, standquery.Result{StandQuery: "当前可见结果", Type: "simple", Status: standquery.StatusOK}, 2, 60)
+	tt.Frame()
+	if a.sq.previewTable != table {
+		t.Fatal("preview table was rebuilt on a visible row update")
+	}
+	if got, _ := table.Rows.Visible(); got != first {
+		t.Fatalf("scroll jumped after visible row update: first %d -> %d", first, got)
+	}
+	if !tt.HasText("当前可见结果") {
+		t.Fatalf("visible row result not shown: %v", tt.Texts())
+	}
+	// Publishing a full snapshot also updates rows in place.
+	a.sq.resultData[first] = standquery.Result{StandQuery: "快照结果", Type: "simple", Status: standquery.StatusOK}
+	a.sqPublishResults()
+	tt.Frame()
+	if a.sq.previewTable != table || !tt.HasText("快照结果") {
+		t.Fatalf("snapshot update rebuilt table or missed row: tableSame=%v texts=%v", a.sq.previewTable == table, tt.Texts())
+	}
+	if got, _ := table.Rows.Visible(); got != first {
+		t.Fatalf("scroll jumped after snapshot publish: first %d -> %d", first, got)
+	}
+}
+
+func TestStandQueryIgnoreEntityCheckboxOnMappingRow(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	tbl, err := converter.Load(writeTempCSV(t, dir, "row.csv", "uid,text,service,intent\nu1,Hallo,musicX,play\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	cb, ok := tt.Find("允许槽值不在原文（忽略实体检查）")
+	if !ok {
+		t.Fatalf("ignore-entity checkbox not found: %v", tt.Texts())
+	}
+	col, ok := tt.Find("text 列（必填）")
+	if !ok {
+		t.Fatalf("text mapping label not found: %v", tt.Texts())
+	}
+	dy := cb.Center().Y - col.Center().Y
+	if dy < 0 {
+		dy = -dy
+	}
+	if dy > 32 {
+		t.Fatalf("ignore-entity checkbox is not on the mapping row: dy=%.1f cb=%+v col=%+v", dy, cb, col)
+	}
+	lang, ok := tt.Find("默认语言")
+	if ok && cb.Center().X < lang.Center().X {
+		t.Fatalf("ignore-entity checkbox should be at the end of the mapping row: cb=%+v lang=%+v", cb, lang)
 	}
 }
 
