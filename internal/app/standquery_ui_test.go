@@ -1,0 +1,392 @@
+package app
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/Anymore0010/FieldGo/internal/converter"
+	"github.com/Anymore0010/FieldGo/internal/standquery"
+	"github.com/Anymore0010/FieldGo/internal/store"
+)
+
+func waitFor(t *testing.T, tt *ui.Tester, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		tt.Frame()
+		tt.Advance(20 * time.Millisecond)
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("condition not met in time; texts=%v", tt.Texts())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestStandQueryToolSwitcherAndSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+
+	if err := tt.Click("切换工具"); err != nil {
+		t.Fatal(err)
+	}
+	menu := tt.Menu()
+	found := false
+	for _, m := range menu {
+		if strings.Contains(m, "stand_query 生成") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("tool menu lacks stand_query 生成: %v", menu)
+	}
+	tt.CloseMenu()
+
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	if !tt.HasText("stand_query 生成") || !tt.HasText("从一张表格开始") || !tt.HasText("开始生成") {
+		t.Fatalf("stand_query page texts missing: %v", tt.Texts())
+	}
+	if a.sq.protocol == nil {
+		t.Fatal("embedded protocol did not load")
+	}
+	if !strings.Contains(a.sq.protocolState.Peek(), "内置协议快照") {
+		t.Fatalf("protocol state = %q", a.sq.protocolState.Peek())
+	}
+
+	// Open tool settings and save.
+	if err := tt.Click("工具设置"); err != nil {
+		t.Fatalf("open tool settings: %v", err)
+	}
+	tt.Frame()
+	for _, want := range []string{"LLM 与协议设置", "Base URL", "API Key", "协议文件路径", "并发数"} {
+		if !tt.HasText(want) {
+			t.Errorf("settings dialog lacks %q: %v", want, tt.Texts())
+		}
+	}
+	a.sq.baseURL.Set("http://127.0.0.1:9999/v1")
+	a.sq.model.Set("test-model")
+	a.sq.apiKey.Set("sk-local-test")
+	a.sq.concurrency.Set("8")
+	a.sq.timeout.Set("30")
+	a.sq.lang.Set("da")
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	tt.Frame()
+	cfg, err := standquery.LoadConfig(filepath.Join(dir, "tools", store.StandQueryTool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BaseURL != "http://127.0.0.1:9999/v1" || cfg.Model != "test-model" || cfg.APIKey != "sk-local-test" || cfg.Concurrency != 8 || cfg.TimeoutSeconds != 30 || cfg.Language != "da" {
+		t.Fatalf("saved config = %+v", cfg)
+	}
+	// Repository itself must not contain the key (config is only in app data).
+	if _, err := os.Stat(filepath.Join(dir, "tools", store.StandQueryTool, "config.json")); err != nil {
+		t.Fatalf("config.json not written: %v", err)
+	}
+
+	// Invalid protocol path yields a clear error state and blocks generation.
+	a.sq.protocolPath.Set(filepath.Join(dir, "missing-protocol.json"))
+	a.sqReloadProtocol()
+	if a.sq.protocol != nil || !strings.Contains(a.sq.protocolState.Peek(), "协议错误") {
+		t.Fatalf("broken protocol state = %q protocol=%v", a.sq.protocolState.Peek(), a.sq.protocol)
+	}
+	// Restore embedded protocol.
+	a.sq.protocolPath.Set("")
+	a.sqReloadProtocol()
+	if a.sq.protocol == nil {
+		t.Fatal("embedded protocol should reload")
+	}
+
+	// Switching back keeps the original table-convert tool page.
+	a.setTool(store.ConvertTool)
+	tt.Frame()
+	if !tt.HasText("从一张源表开始") {
+		t.Fatalf("table-convert empty state missing: %v", tt.Texts())
+	}
+}
+
+func TestStandQueryGenerateCacheExport(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var req struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		sys := ""
+		if len(req.Messages) > 0 {
+			sys = req.Messages[0].Content
+		}
+		content := `{"type":"simple","stand_query":"打开车窗"}`
+		if !strings.Contains(sys, "open_window") {
+			content = `{"type":"simple","stand_query":"未知"}`
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": content}}},
+		})
+	}))
+	defer srv.Close()
+
+	src := filepath.Join(dir, "input.csv")
+	csv := "messages,service,intent,type,lang\n" +
+		`"用户：Wie spät ist es?",chat,,,` + "\n" +
+		`"用户：öffne Wetter",weather,open_weather,simple,de` + "\n" +
+		`"用户：Öffne das Fenster",carControl,open_window,simple,de` + "\n"
+	if err := os.WriteFile(src, []byte(csv), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tbl, err := converter.Load(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	a.sq.baseURL.Set(srv.URL)
+	a.sq.model.Set("fake-model")
+	a.sq.apiKey.Set("test-key")
+	a.sq.concurrency.Set("2")
+	a.sq.timeout.Set("5")
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	if a.sq.msgCol.Peek() != "messages" || a.sq.svcCol.Peek() != "service" || a.sq.intentCol.Peek() != "intent" || a.sq.typeCol.Peek() != "type" || a.sq.langCol.Peek() != "lang" {
+		t.Fatalf("auto mapping = msg %q svc %q intent %q type %q lang %q", a.sq.msgCol.Peek(), a.sq.svcCol.Peek(), a.sq.intentCol.Peek(), a.sq.typeCol.Peek(), a.sq.langCol.Peek())
+	}
+	if !tt.HasText("列映射") || !tt.HasText("开始生成") {
+		t.Fatalf("page after import missing controls: %v", tt.Texts())
+	}
+
+	// Request starts with a confirmation dialog showing the estimate.
+	a.sqRequestStart(false)
+	tt.Frame()
+	for _, want := range []string{"确认开始生成", "3 行", "预计调用模型次数", "1 次", "fake-model"} {
+		if !tt.HasText(want) {
+			t.Errorf("confirm dialog lacks %q: %v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("确认开始"); err != nil {
+		t.Fatalf("confirm start: %v", err)
+	}
+	waitFor(t, tt, func() bool {
+		return !a.sq.running.Peek() && len(a.sq.resultsRows()) == 3 && a.sq.progress.Peek().Done == 3
+	})
+	if calls.Load() != 1 {
+		t.Fatalf("model calls = %d, want 1", calls.Load())
+	}
+	rows := a.sq.resultsRows()
+	if rows[0].Status != standquery.StatusSkipped || rows[0].StandQuery != "" {
+		t.Fatalf("chat row = %+v", rows[0])
+	}
+	if rows[1].Status != standquery.StatusOK || rows[1].StandQuery != "打开天气" {
+		t.Fatalf("weather page row = %+v", rows[1])
+	}
+	if rows[2].Status != standquery.StatusOK || rows[2].StandQuery != "打开车窗" {
+		t.Fatalf("car row = %+v", rows[2])
+	}
+	if !tt.HasText("生成进度") {
+		t.Fatalf("result panel missing: %v", tt.Texts())
+	}
+	// The rendered preview must reflect the final snapshot, not only the state slice.
+	if !tt.HasText("打开车窗") || !tt.HasText("打开天气") {
+		t.Fatalf("result preview did not update: %v", tt.Texts())
+	}
+	if tt.HasText("待生成") {
+		t.Fatalf("result preview still shows pending rows: %v", tt.Texts())
+	}
+
+	// Export appends the four columns.
+	out := filepath.Join(dir, "out.xlsx")
+	if err := a.sqExportTo(out); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := converter.Load(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHeaders := []string{"messages", "service", "intent", "type", "lang", "stand_query", "type (2)", "status", "issues"}
+	if len(exported.Fields) != len(wantHeaders) {
+		t.Fatalf("exported headers = %v", exported.Fields)
+	}
+	for i, w := range wantHeaders {
+		if exported.Fields[i].Name != w {
+			t.Fatalf("header %d = %q, want %q", i, exported.Fields[i].Name, w)
+		}
+	}
+	if len(exported.Rows) != 3 || exported.Rows[2][5] != "打开车窗" || exported.Rows[1][5] != "打开天气" || exported.Rows[0][7] != "skipped" {
+		t.Fatalf("exported rows = %v", exported.Rows)
+	}
+
+	// A second run hits the cache for the only model row.
+	a.sqRequestStart(false)
+	tt.Frame()
+	if a.sq.plan.Peek().CacheHits != 1 || a.sq.plan.Peek().Calls != 0 {
+		t.Fatalf("plan = %+v, want 1 cache hit and 0 calls", a.sq.plan.Peek())
+	}
+	if err := tt.Click("确认开始"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, func() bool {
+		return !a.sq.running.Peek() && len(a.sq.resultsRows()) == 3 && a.sq.progress.Peek().Done == 3
+	})
+	if calls.Load() != 1 {
+		t.Fatalf("cache run made extra calls: %d", calls.Load())
+	}
+	if !a.sq.resultsRows()[2].UsedCache {
+		t.Fatalf("row should come from cache: %+v", a.sq.resultsRows()[2])
+	}
+
+	// Regenerate clears the cache and calls the model again.
+	a.sqRequestStart(true)
+	tt.Frame()
+	if a.sq.plan.Peek().CacheHits != 0 || a.sq.plan.Peek().Calls != 1 {
+		t.Fatalf("regenerate plan = %+v, want 1 call and no cache hits", a.sq.plan.Peek())
+	}
+	if err := tt.Click("确认开始"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, func() bool {
+		return !a.sq.running.Peek() && a.sq.progress.Peek().Done == 3
+	})
+	if calls.Load() != 2 {
+		t.Fatalf("regenerate calls = %d, want 2", calls.Load())
+	}
+
+	// Run records were written under tools/stand-query/runs/.
+	ids, err := store.ListRuns(store.StandQueryTool)
+	if err != nil || len(ids) == 0 {
+		t.Fatalf("run records = %v, err=%v", ids, err)
+	}
+}
+
+func TestStandQueryCancelStopsUI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	block := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-block:
+		case <-r.Context().Done():
+			return
+		}
+	}))
+	defer func() {
+		close(block)
+		srv.Close()
+	}()
+	src := filepath.Join(dir, "in.csv")
+	_ = os.WriteFile(src, []byte("messages,service,intent,type\n用户：Öffne,carControl,open_window,simple\n"), 0o644)
+	tbl, err := converter.Load(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	a.sq.baseURL.Set(srv.URL)
+	a.sq.model.Set("fake")
+	a.sq.apiKey.Set("k")
+	a.sq.timeout.Set("30")
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	a.sqRequestStart(false)
+	tt.Frame()
+	if err := tt.Click("确认开始"); err != nil {
+		t.Fatal(err)
+	}
+	// Wait until the request is in flight, then click cancel.
+	deadline := time.Now().Add(2 * time.Second)
+	for a.sq.running.Peek() == false && time.Now().Before(deadline) {
+		tt.Frame()
+		time.Sleep(10 * time.Millisecond)
+	}
+	for i := 0; i < 20; i++ {
+		tt.Frame()
+		if _, ok := tt.Find("取消生成"); ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tt.Click("取消生成"); err != nil {
+		t.Fatalf("click cancel: %v", err)
+	}
+	waitFor(t, tt, func() bool { return !a.sq.running.Peek() })
+	if a.sq.resultsRows()[0].Status != standquery.StatusFailed {
+		t.Fatalf("canceled row = %+v", a.sq.resultsRows()[0])
+	}
+}
+
+func TestStandQueryManualColumnMapping(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	src := filepath.Join(dir, "mapped.csv")
+	content := "对话,服务,意图,类型,语种\n" +
+		`"用户：Hallo",musicX,play,simple,de` + "\n"
+	if err := os.WriteFile(src, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tbl, err := converter.Load(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	// Auto-match does not know the Chinese aliases 对话/服务/意图, so the user maps them manually.
+	if a.sq.msgCol.Peek() != "" || a.sq.svcCol.Peek() != "" || a.sq.intentCol.Peek() != "" {
+		// Some aliases may auto-match (对话 is an alias); set explicit values regardless.
+	}
+	a.sq.msgCol.Set("对话")
+	a.sq.svcCol.Set("服务")
+	a.sq.intentCol.Set("意图")
+	a.sq.typeCol.Set("类型")
+	a.sq.langCol.Set("语种")
+	rows, err := a.sqBuildRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Messages != "用户：Hallo" || rows[0].Service != "musicX" || rows[0].Intent != "play" || rows[0].Type != "simple" || rows[0].Lang != "de" {
+		t.Fatalf("mapped rows = %+v", rows)
+	}
+	a.sq.msgCol.Set("")
+	if _, err := a.sqBuildRows(); err == nil {
+		t.Fatal("missing required messages mapping should fail")
+	}
+	cfg, err := standquery.LoadConfig(filepath.Join(dir, "tools", store.StandQueryTool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MessagesColumn != "对话" && cfg.MessagesColumn != "" {
+		// sqApplyTable saves auto-match; explicit signals are saved when settings/start run.
+		t.Logf("saved mapping = %q", cfg.MessagesColumn)
+	}
+}

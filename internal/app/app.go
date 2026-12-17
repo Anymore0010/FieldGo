@@ -107,6 +107,8 @@ type App struct {
 	graphKeyCache   string
 	ruleDeleteID    string
 	ruleDeleteName  string
+
+	sq *standQueryState
 }
 
 // New prepares an empty first screen. The last source table is restored by
@@ -153,6 +155,7 @@ func New() *App {
 		zoomPress:       ui.NewSignal(false),
 		appearance:      ui.NewSignal(appearanceIndex(st.Appearance)),
 		tab:             ui.NewSignal(1),
+		sq:              newStandQueryState(),
 	}
 	return a
 }
@@ -169,6 +172,9 @@ func (a *App) SetWindow(w *mygo.Window) {
 		a.persistNow()
 		a.saveSettingsNow()
 		a.saveSessionNow()
+		if a.sq != nil {
+			a.sqSaveConfigQuiet()
+		}
 	})
 }
 
@@ -274,8 +280,28 @@ func (a *App) sampleAt(pos int) converter.Cell {
 	return p.Samples[pos]
 }
 
+// activeTable returns the table of the currently active tool.
+func (a *App) activeTable() *converter.Table {
+	if a.tool.Peek() == store.StandQueryTool {
+		return a.sq.table.Get()
+	}
+	return a.table.Get()
+}
+
+// setTool switches the active tool and initializes the stand_query page.
+func (a *App) setTool(id string) {
+	a.tool.Set(id)
+	if id == store.StandQueryTool {
+		a.ensureStandQuery()
+	}
+}
+
 // hasSourceFile reports whether there is a real file behind the current table.
 func (a *App) hasSourceFile() bool {
+	if a.tool.Peek() == store.StandQueryTool {
+		t := a.sq.table.Get()
+		return t != nil && t.Path != ""
+	}
 	if len(a.sourcePaths) > 0 {
 		return true
 	}
@@ -293,7 +319,12 @@ func (a *App) OpenDocs() {
 // OpenSourceExternally opens the source workbook(s) in the system default app.
 func (a *App) OpenSourceExternally() {
 	paths := append([]string(nil), a.sourcePaths...)
-	if len(paths) == 0 {
+	if a.tool.Peek() == store.StandQueryTool {
+		paths = nil
+		if t := a.sq.table.Get(); t != nil && t.Path != "" {
+			paths = append(paths, t.Path)
+		}
+	} else if len(paths) == 0 {
 		if t := a.currentTable(); t != nil && t.Path != "" {
 			paths = append(paths, t.Path)
 		}
@@ -326,6 +357,10 @@ func (a *App) toastError(text string) {
 
 // ChooseImport opens the system file picker and loads the chosen workbook.
 func (a *App) ChooseImport() {
+	if a.tool.Peek() == store.StandQueryTool {
+		a.sqChooseImport()
+		return
+	}
 	if a.busy.Get() {
 		return
 	}
@@ -362,6 +397,10 @@ func (a *App) ChooseImport() {
 
 // ImportPaths loads one or more dropped files and merges them into the source table.
 func (a *App) ImportPaths(paths []string) {
+	if a.tool.Peek() == store.StandQueryTool {
+		a.sqImportPaths(paths)
+		return
+	}
 	if a.busy.Get() || len(paths) == 0 {
 		return
 	}
@@ -375,6 +414,10 @@ func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
 
 // loadPaths must run with busy already true.
 func (a *App) loadPaths(paths []string, tab int, restoreMerge string) {
+	if a.tool.Peek() == store.StandQueryTool {
+		a.loadSQPaths(paths)
+		return
+	}
 	tables := make([]*converter.Table, 0, len(paths))
 	for _, path := range paths {
 		t, err := converter.Load(path)
@@ -448,6 +491,10 @@ func (a *App) loadPaths(paths []string, tab int, restoreMerge string) {
 
 // ChooseExport asks where to write, then converts every row off the UI thread.
 func (a *App) ChooseExport() {
+	if a.tool.Peek() == store.StandQueryTool {
+		a.sqChooseExport()
+		return
+	}
 	if a.busy.Get() {
 		return
 	}

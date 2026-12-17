@@ -2,7 +2,7 @@
 
 FieldGo 是一个本地运行的**表格批处理工具集**。它把一次表格处理组织成一个**项目**：选择一批源表，确定合并方式，应用一套可复用规则，预览结果并导出；每次导出都会留下可追溯的运行记录。
 
-当前版本内置的第一个工具是**表格转换**：导入 Excel、CSV 或 JSONL 源表，按「源表字段 → 转换规则 → 新表字段」生成新表。界面使用 [MyGo](https://mygo.run) 的原生 UI（GPU 绘制），**没有 webview，也没有前端构建**，单个 Go 可执行文件即可运行，数据不上传。
+当前版本内置两个工具：**表格转换**（导入 Excel、CSV 或 JSONL 源表，按「源表字段 → 转换规则 → 新表字段」生成新表）与 **stand_query 生成**（逐行调用兼容 OpenAI 的 LLM 生成并校验 `stand_query`）。界面使用 [MyGo](https://mygo.run) 的原生 UI（GPU 绘制），**没有 webview，也没有前端构建**，单个 Go 可执行文件即可运行，数据不上传。
 
 在线使用文档（含界面截图与操作说明）：<https://yf2ljykclb.xfchat.iflytek.com/docx/doxrz5SawHwmJeNWHITylr8hI2P>。应用内可通过「帮助 → 使用文档」或「关于 FieldGo → 使用文档」打开。
 
@@ -72,6 +72,20 @@ FieldGo 是一个本地运行的**表格批处理工具集**。它把一次表�
 - 打开新表时，若当前规则能覆盖全部来源字段则自动套用，否则使用“每个字段原样复制”的默认规则。
 - 仓库的 `examples/全链路表格转换.json` 与内置预设内容一致，便于查看和外部复用。
 
+## 当前工具：stand_query 生成
+
+工具 ID 为 `stand-query`，标题「stand_query 生成」。它读取一张含 `messages`、`service`、`intent`（可选 `type`、`lang`）列的表格，逐行生成训练数据字段 `stand_query`，做确定性校验并在失败时自动把错误回灌模型修复（最多 2 轮）。
+
+- 支持 `xlsx / xlsm / xls / csv / tsv / jsonl / json` 输入；列名自动匹配，也可在界面手动映射。
+- `messages` 支持渲染文本（`用户：…\n系统：…\n用户：…`）与 JSON 数组字符串两种形态。
+- 内嵌 `intent_protocol.json` 快照（来源 `Multilingual_Data_Process/common/data/protocol/intent_protocol.json`），可在「工具设置」填写协议文件路径覆盖；只接受 active 意图。
+- 工具设置页配置 Base URL、模型、API Key（界面掩码）、并发数（1–16）、超时、默认语言（de/da）、协议路径与「允许槽值不在原文（忽略实体检查）」。配置保存在 `tools/stand-query/config.json`，API Key 只写入本机应用数据目录。
+- 批量开始前弹确认框，展示总行数、跳过/不调用模型行数、缓存命中、预计调用模型次数、模型与并发数。
+- 确定性校验覆盖：service/intent/type 合法性与 stand_query 必填/置空、`【】`/协议式占位/`#`/`%`、占位符与 `&&` 映射一一对应与顺序、allowed_slots、扣槽/抽槽、indexed 连续编号、weather 日期抽槽与中文骨架、固定页面话术、主体中文（按 de/da 字符类禁外语字母）、槽值非空/小写/在 messages 中出现。
+- `stand_query=false` 的类型直接输出空 `stand_query` 并标 `skipped`；weather 页面意图直接输出固定话术。生成结果按内容哈希缓存到 `tools/stand-query/cache.jsonl`，同表重跑不重复调用模型；「重新生成」会清空缓存。
+- 结果表预览 + 导出 `.xlsx / .csv / .tsv / .jsonl / .json`，在原始列顺序末尾追加 `stand_query`、`type`、`status`、`issues` 四列。生成完成与导出都会写入 `tools/stand-query/runs/` 运行记录。
+- 输出状态：`ok`、`repaired`（经过回灌修复）、`skipped`（短路跳过）、`failed`（保留最后候选并写明全部 issues）。
+
 ## 批处理模型
 
 FieldGo 的持久化数据围绕三个概念组织：
@@ -106,6 +120,10 @@ FieldGo 的持久化数据围绕三个概念组织：
         default.json
       rules/                   可复用规则集，每套一个 JSON
       runs/                    导出运行记录
+    stand-query/               stand_query 生成工具
+      config.json              LLM、协议路径、语言与列映射配置（含本机 API Key）
+      cache.jsonl              内容哈希结果缓存
+      workspace.json / projects/ / runs/
   legacy/                      旧版扁平文件迁移后的归档
 ```
 

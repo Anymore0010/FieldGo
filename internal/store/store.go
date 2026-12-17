@@ -31,6 +31,7 @@ const (
 
 	DefaultProjectID = "default"
 	ConvertTool      = "table-convert"
+	StandQueryTool   = "stand-query"
 )
 
 // Root is the per-user application data directory. FIELDGO_DATA_DIR overrides

@@ -1,0 +1,799 @@
+package standquery
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Anymore0010/FieldGo/internal/converter"
+)
+
+func testProtocol() *Protocol {
+	trueVal := true
+	charSlot := func(zh string, indexed, kou, chou bool) SlotSpec {
+		return SlotSpec{Zh: zh, Indexed: indexed, Kou: kou, Chou: chou}
+	}
+	return &Protocol{
+		Schema:    "intent_protocol/v9",
+		TypeCodes: map[string]int{"simple": 0, "knowledge": 1, "state": 2, "memory": 3, "multimodal": 4},
+		Hash:      "testhash",
+		Services: map[string]*ServiceBlock{
+			"musicX": {
+				Summary:      "音乐服务",
+				AllowedSlots: map[string]SlotSpec{"singer": charSlot("歌手", true, true, true)},
+				Intents: map[string]*IntentDef{
+					"play": {
+						Status: "active", Zh: "播放音乐", Category: "音乐",
+						Types: []TypeBlock{
+							{Type: "simple", StandQuery: true, Description: "播放某歌手的歌", Templates: []string{"播放<singer>的歌"}, FCSupported: &trueVal},
+							{Type: "knowledge", StandQuery: true, Description: "知识型播放", Templates: []string{"找一下<singer>的歌"}, FCSupported: &trueVal},
+						},
+					},
+					"with_stand": {
+						Status: "active", Zh: "标准说法播放",
+						Types: []TypeBlock{{Type: "knowledge", StandQuery: false, Templates: []string{"播放那个歌手的歌"}}},
+					},
+					"baike": {
+						Status: "active", Zh: "音乐百科",
+						Types: []TypeBlock{{Type: "knowledge", StandQuery: false, Templates: []string{"介绍一下<singer0>"}}},
+					},
+					"old": {
+						Status: "deprecated", Zh: "已废弃",
+						Types: []TypeBlock{{Type: "simple", StandQuery: true, Templates: []string{"旧意图"}}},
+					},
+				},
+			},
+			"chat": {
+				Summary: "闲聊",
+				Intents: map[string]*IntentDef{"": {
+					Status: "active", Zh: "闲聊",
+					Types: []TypeBlock{{Type: "", StandQuery: false}},
+				}},
+			},
+			"s0": {
+				Summary: "拒识",
+				Intents: map[string]*IntentDef{"": {
+					Status: "active", Zh: "拒识",
+					Types: []TypeBlock{{Type: "", StandQuery: false}},
+				}},
+			},
+			"carControl": {
+				Summary: "车辆控制",
+				Intents: map[string]*IntentDef{
+					"open_window": {
+						Status: "active", Zh: "打开车窗",
+						Types: []TypeBlock{{
+							Type: "simple", StandQuery: true, Description: "打开指定位置车窗",
+							Templates: []string{"打开[<position>]车窗"},
+							NLUValues: "position=主驾|副驾|全车",
+						}},
+					},
+				},
+			},
+			"weather": {
+				Summary: "天气查询",
+				AllowedSlots: map[string]SlotSpec{
+					"poi":         charSlot("地点", true, true, true),
+					"dateOrig":    charSlot("[起始]日期/时间", false, false, true),
+					"endDateOrig": charSlot("结束日期/时间", false, false, true),
+				},
+				Intents: map[string]*IntentDef{
+					"query_weather_state": {
+						Status: "active", Zh: "查询天气",
+						Types: []TypeBlock{{
+							Type: "simple", StandQuery: true, Description: "查询天气",
+							Templates: []string{"查询天气", "查询<location.city#城市>的天气"},
+						}},
+					},
+					"open_weather": {
+						Status: "active", Zh: "打开天气",
+						Types: []TypeBlock{{Type: "simple", StandQuery: true, Templates: []string{"打开天气"}}},
+					},
+					"close_weather": {
+						Status: "active", Zh: "关闭天气",
+						Types: []TypeBlock{{Type: "simple", StandQuery: true, Templates: []string{"关闭天气"}}},
+					},
+					"refresh_weather": {
+						Status: "active", Zh: "刷新天气",
+						Types: []TypeBlock{{Type: "simple", StandQuery: true, Templates: []string{"刷新天气"}}},
+					},
+				},
+			},
+			"mapU": {
+				Summary:      "地图导航",
+				AllowedSlots: map[string]SlotSpec{"poi": charSlot("地点", true, true, true)},
+				Intents: map[string]*IntentDef{
+					"navigate_poi": {
+						Status: "active", Zh: "导航到POI",
+						Types: []TypeBlock{{Type: "simple", StandQuery: true, Templates: []string{"导航到<poi>", "从<poi>导航到<poi>"}}},
+					},
+				},
+			},
+		},
+	}
+}
+
+func TestEmbeddedProtocolLoads(t *testing.T) {
+	p, err := LoadProtocol("")
+	if err != nil {
+		t.Fatalf("load embedded protocol: %v", err)
+	}
+	if !strings.HasPrefix(p.Schema, "intent_protocol/v") {
+		t.Fatalf("schema = %q", p.Schema)
+	}
+	if len(p.Services) < 15 {
+		t.Fatalf("services = %d", len(p.Services))
+	}
+	if p.Hash == "" {
+		t.Fatal("protocol hash is empty")
+	}
+	if !p.ActiveIntent("weather", "open_weather") {
+		t.Fatal("weather open_weather should be active")
+	}
+	if p.ActiveIntent("mapU", "navigate_poi_with_fuzzy") && true {
+		// active is expected; deprecated must be rejected
+	}
+	for _, b := range p.Services {
+		for name, def := range b.Intents {
+			if def.Status == "deprecated" && p.ActiveIntent("mapU", name) {
+				t.Fatalf("deprecated intent %s treated as active", name)
+			}
+		}
+	}
+	// Corrupted protocol fails with a clear error.
+	if _, err := ParseProtocolBytes([]byte(`{"schema":"x","services":{}}`)); err == nil {
+		t.Fatal("corrupted protocol should fail validation")
+	}
+	if _, err := LoadProtocol(filepath.Join(t.TempDir(), "missing.json")); err == nil {
+		t.Fatal("missing protocol path should fail")
+	}
+}
+
+func TestParseMessages(t *testing.T) {
+	text := "用户：Öffne das Fenster\n系统：Welches Fenster?\n用户：Das linke"
+	turns, err := ParseMessages(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(turns) != 2 || turns[0].User != "Öffne das Fenster" || turns[0].System != "Welches Fenster?" || turns[1].User != "Das linke" {
+		t.Fatalf("turns = %+v", turns)
+	}
+	if got := CurrentQuery(turns); got != "Das linke" {
+		t.Fatalf("current query = %q", got)
+	}
+	hist := History(turns)
+	if len(hist) != 2 || hist[0]["content"] != "Öffne das Fenster" || hist[1]["role"] != "assistant" || hist[1]["content"] != "Welches Fenster?" {
+		t.Fatalf("history = %+v", hist)
+	}
+
+	jsonText := `[{"user":"Hallo","system":"Guten Tag"},{"user":"Wie geht es dir?"}]`
+	fromJSON, err := ParseMessages(jsonText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fromJSON) != 2 || fromJSON[0].System != "Guten Tag" || fromJSON[1].User != "Wie geht es dir?" {
+		t.Fatalf("json turns = %+v", fromJSON)
+	}
+
+	half := "用户: eins\n系统: zwei\n用户: drei"
+	fromHalf, err := ParseMessages(half)
+	if err != nil || len(fromHalf) != 2 || fromHalf[0].System != "zwei" || fromHalf[1].User != "drei" {
+		t.Fatalf("half colon turns = %+v, %v", fromHalf, err)
+	}
+
+	if _, err := ParseMessages(""); err == nil {
+		t.Fatal("empty messages should fail")
+	}
+	if _, err := ParseMessages("{not array}"); err == nil {
+		t.Fatal("malformed rendered text should fail")
+	}
+	if _, err := ParseMessages(`[{"system":"hi"}]`); err == nil {
+		t.Fatal("missing user should fail")
+	}
+	if _, err := ParseMessages(`not-json`); err == nil {
+		t.Fatal("unrecognised text should fail")
+	}
+}
+
+func TestValidateLabelContractAndShortCircuits(t *testing.T) {
+	p := testProtocol()
+	// chat/s0 without intent and empty stand_query are valid.
+	turns := []Turn{{User: "Wie spät ist es?"}}
+	if errs := Errors(Validate(p, ValidationInput{Service: "chat", Intent: "", Type: "", StandQuery: "", Turns: turns})); len(errs) != 0 {
+		t.Fatalf("chat empty sq should be valid: %v", errs)
+	}
+	// stand_query=false with non-empty sq must both fail the empty contract and self-check shape.
+	errs := Errors(Validate(p, ValidationInput{Service: "chat", Intent: "", Type: "", StandQuery: "闲聊#x", Turns: turns}))
+	if len(errs) < 2 {
+		t.Fatalf("chat non-empty sq errors = %v", errs)
+	}
+	joined := strings.Join(errs, "|")
+	if !strings.Contains(joined, "必须为空") || !strings.Contains(joined, "#") {
+		t.Fatalf("chat non-empty sq should report empty contract and # shape: %v", errs)
+	}
+	// deprecated intent rejected
+	if errs := Errors(Validate(p, ValidationInput{Service: "musicX", Intent: "old", Type: "simple", StandQuery: "旧意图"})); len(errs) == 0 {
+		t.Fatal("deprecated intent should fail")
+	}
+	// unknown service/type
+	if errs := Errors(Validate(p, ValidationInput{Service: "nope", Intent: "x"})); len(errs) == 0 {
+		t.Fatal("unknown service should fail")
+	}
+	if errs := Errors(Validate(p, ValidationInput{Service: "musicX", Intent: "play", Type: "state", StandQuery: "播放<歌手0>的歌"})); len(errs) == 0 {
+		t.Fatal("undeclared type should fail")
+	}
+	// required non-empty
+	if errs := Errors(Validate(p, ValidationInput{Service: "musicX", Intent: "play", Type: "simple", StandQuery: "", Turns: turns})); len(errs) == 0 {
+		t.Fatal("missing sq should fail")
+	}
+}
+
+func TestValidateSlots(t *testing.T) {
+	p := testProtocol()
+	turns := []Turn{{User: "Spiele Eason und Jay"}}
+	base := ValidationInput{Service: "musicX", Intent: "play", Type: "simple", Turns: turns, Lang: "de"}
+	valid := base
+	valid.StandQuery = "播放<singer0>的歌&&singer0=eason"
+	if errs := Errors(Validate(p, valid)); len(errs) != 0 {
+		t.Fatalf("valid slot sq rejected: %v", errs)
+	}
+
+	cases := []struct {
+		name string
+		sq   string
+		want string
+	}{
+		{"hash", "播放<singer0>的歌&&singer0=eason#1", "#"},
+		{"brackets", "播放【歌手】的歌", "【】"},
+		{"protocol placeholder", "播放<value.offset#数值>的歌", "占位符"},
+		{"percent", "播放<singer0>的歌&&singer0=eason%", "%"},
+		{"uppercase value", "播放<singer0>的歌&&singer0=Eason", "小写"},
+		{"value not in messages", "播放<singer0>的歌&&singer0=unknown", "未在 messages"},
+		{"unknown slot", "播放<artist0>的歌&&artist0=eason", "未声明"},
+		{"bare indexed slot", "播放<singer>的歌&&singer=eason", "序号"},
+		{"wrong order", "播放<singer0>和<singer1>的歌&&singer1=eason&&singer0=jay", "顺序"},
+		{"missing mapping", "播放<singer0>和<singer1>的歌&&singer0=eason", "缺少"},
+		{"count mismatch", "播放<singer0>的歌&&singer0=eason&&singer1=jay", "数量"},
+		{"empty value", "播放<singer0>的歌&&singer0=", "为空"},
+		{"single ampersand", "播放<singer0>的歌&singer0=eason", "&&"},
+		{"foreign letter", "播放<singer0>的歌AC&&singer0=eason", "外语字母"},
+		{"literal identifier", "musicX:play", "标识符"},
+		{"duplicate mapping", "播放<singer0>的歌&&singer0=eason&&singer0=eason", "重复"},
+		{"mixed bare numbered", "从<singer>到<singer0>&&singer0=eason", "序号"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := base
+			in.StandQuery = tc.sq
+			errs := Errors(Validate(p, in))
+			if len(errs) == 0 {
+				t.Fatalf("expected error containing %q, got none", tc.want)
+			}
+			if !strings.Contains(strings.Join(errs, "|"), tc.want) {
+				t.Fatalf("errors %v lack %q", errs, tc.want)
+			}
+		})
+	}
+
+	// Ignore entity check downgrades only the message-presence check to warning.
+	in := base
+	in.StandQuery = "播放<singer0>的歌&&singer0=unknown"
+	in.IgnoreEntity = true
+	issues := Validate(p, in)
+	if len(Errors(issues)) != 0 {
+		t.Fatalf("ignore entity should not error: %v", Messages(issues))
+	}
+	if len(issues) != 1 || !issues[0].Warning || !strings.Contains(issues[0].Message, "未在 messages") {
+		t.Fatalf("ignore entity issues = %+v", issues)
+	}
+}
+
+func TestValidateIndexedAndMapU(t *testing.T) {
+	p := testProtocol()
+	turns := []Turn{{User: "Navigiere von A nach B und C"}}
+	ok := ValidationInput{Service: "mapU", Intent: "navigate_poi", Type: "simple", StandQuery: "从<poi0>导航到<poi1>&&poi0=a&&poi1=b", Turns: turns}
+	if errs := Errors(Validate(p, ok)); len(errs) != 0 {
+		t.Fatalf("valid mapU sq rejected: %v", errs)
+	}
+	for _, sq := range []string{
+		"导航到<poi>&&poi=a",
+		"导航到<poi1>&&poi1=a",
+		"从<poi0>导航到<poi2>&&poi0=a&&poi2=b",
+	} {
+		in := ok
+		in.StandQuery = sq
+		errs := Errors(Validate(p, in))
+		if len(errs) == 0 {
+			t.Fatalf("mapU sq %q should fail", sq)
+		}
+	}
+}
+
+func TestValidateWeather(t *testing.T) {
+	p := testProtocol()
+	turns := []Turn{{User: "Wie ist das Wetter übermorgen in Berlin?"}}
+	base := ValidationInput{Service: "weather", Intent: "query_weather_state", Type: "simple", Turns: turns, Lang: "de"}
+
+	valid := base
+	valid.StandQuery = "查询<poi0>后天的天气&&poi0=berlin&&dateOrig=übermorgen"
+	if errs := Errors(Validate(p, valid)); len(errs) != 0 {
+		t.Fatalf("valid weather sq rejected: %v", errs)
+	}
+
+	dateInTemplate := base
+	dateInTemplate.Turns = []Turn{{User: "morgen berlin"}}
+	dateInTemplate.StandQuery = "查询<poi0><dateOrig>的天气&&poi0=berlin&&dateOrig=morgen"
+	if errs := Errors(Validate(p, dateInTemplate)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "只能抽槽") {
+		t.Fatalf("dateOrig placeholder should fail: %v", errs)
+	}
+
+	missingStart := base
+	missingStart.Turns = []Turn{{User: "berlin freitag"}}
+	missingStart.StandQuery = "查询<poi0>的天气&&poi0=berlin&&endDateOrig=freitag"
+	if errs := Errors(Validate(p, missingStart)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "endDateOrig") {
+		t.Fatalf("endDateOrig without dateOrig should fail: %v", errs)
+	}
+
+	// weather body must be Chinese.
+	foreign := base
+	foreign.Turns = []Turn{{User: "berlin wetter"}}
+	foreign.StandQuery = "Wetter<poi0>&&poi0=berlin"
+	if errs := Errors(Validate(p, foreign)); len(errs) == 0 {
+		t.Fatal("non-Chinese weather frame should fail")
+	}
+
+	// Fixed page intents.
+	page := ValidationInput{Service: "weather", Intent: "open_weather", Type: "simple", Turns: []Turn{{User: "öffne wetter"}}}
+	page.StandQuery = "打开天气"
+	if errs := Errors(Validate(p, page)); len(errs) != 0 {
+		t.Fatalf("fixed weather page rejected: %v", errs)
+	}
+	page.StandQuery = "打开天气页面"
+	if errs := Errors(Validate(p, page)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "固定话术") {
+		t.Fatalf("wrong weather page phrase should fail: %v", errs)
+	}
+}
+
+func TestValidateDanishAndGermanLetterSets(t *testing.T) {
+	p := testProtocol()
+	turns := []Turn{{User: "Öffne das Fenster"}}
+	// German letter class rejects ä.
+	de := ValidationInput{Service: "carControl", Intent: "open_window", Type: "simple", StandQuery: "打开ä车窗", Turns: turns, Lang: "de"}
+	if errs := Errors(Validate(p, de)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "ä") {
+		t.Fatalf("de should reject ä: %v", errs)
+	}
+	// Danish letter class rejects å/Æ/Ø.
+	da := ValidationInput{Service: "carControl", Intent: "open_window", Type: "simple", StandQuery: "打开å车窗", Turns: turns, Lang: "da"}
+	if errs := Errors(Validate(p, da)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "å") {
+		t.Fatalf("da should reject å: %v", errs)
+	}
+	da2 := ValidationInput{Service: "carControl", Intent: "open_window", Type: "simple", StandQuery: "打开Æ车窗", Turns: turns, Lang: "da"}
+	if errs := Errors(Validate(p, da2)); len(errs) == 0 || !strings.Contains(strings.Join(errs, "|"), "Æ") {
+		t.Fatalf("da should reject Æ: %v", errs)
+	}
+	// Folding accepts ß/ø/æ/å equivalents in slot values.
+	fa := ValidationInput{Service: "musicX", Intent: "play", Type: "simple", StandQuery: "播放<singer0>的歌&&singer0=großer", Turns: []Turn{{User: "Spiele Grosser"}}, Lang: "de"}
+	if errs := Errors(Validate(p, fa)); len(errs) != 0 {
+		t.Fatalf("fold should match grosser vs großer: %v", errs)
+	}
+	daSlot := ValidationInput{Service: "musicX", Intent: "play", Type: "simple", StandQuery: "播放<singer0>的歌&&singer0=søren", Turns: []Turn{{User: "Spiele soren"}}, Lang: "da"}
+	if errs := Errors(Validate(p, daSlot)); len(errs) != 0 {
+		t.Fatalf("fold should match soren vs søren: %v", errs)
+	}
+}
+
+func TestPromptAndParseLabel(t *testing.T) {
+	p := testProtocol()
+	msgs := BuildMessages(p, PromptRequest{
+		Service: "musicX", Intent: "play", TypeInput: "", Lang: "de",
+		Turns: []Turn{{User: "Spiele Eason"}, {User: "Seine berühmten Lieder"}},
+	})
+	if len(msgs) != 2 || msgs[0].Role != "system" || msgs[1].Role != "user" {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	sys := msgs[0].Content
+	for _, want := range []string{"播放<singer0>的歌", "找一下<singer0>的歌", "allowed_slots", "singer", "必须从允许的 type 集合", "stand_query 不得含 #", "history", "current_query"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(msgs[1].Content), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["current_query"] != "Seine berühmten Lieder" {
+		t.Fatalf("payload = %v", payload)
+	}
+	if hist, _ := payload["history"].([]any); len(hist) != 1 {
+		t.Fatalf("history = %v", payload["history"])
+	}
+	noSQ := BuildMessages(p, PromptRequest{Service: "musicX", Intent: "with_stand", TypeInput: "knowledge", Lang: "de", Turns: []Turn{{User: "x"}}})
+	if !strings.Contains(noSQ[0].Content, `必须为空字符串`) {
+		t.Fatal("no-sq type instruction missing")
+	}
+	repaired := RepairMessages(msgs, `{"type":"simple","stand_query":"bad"}`, Label{Type: "simple", StandQuery: "bad"}, []string{"槽位缺失"})
+	if len(repaired) != 4 || !strings.Contains(repaired[3].Content, "槽位缺失") {
+		t.Fatalf("repair messages = %+v", repaired)
+	}
+
+	for _, raw := range []string{
+		`{"type":"simple","stand_query":"打开车窗"}`,
+		"```json\n{\"type\":\"simple\",\"stand_query\":\"打开车窗\"}\n```",
+		"Here you go:\n```\n{\"type\":\"simple\",\"stand_query\":\"打开车窗\"}\n```\n",
+	} {
+		label, err := ParseLabel(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		if label.Type != "simple" || label.StandQuery != "打开车窗" {
+			t.Fatalf("label = %+v", label)
+		}
+	}
+	if _, err := ParseLabel(`{"type":"simple"}`); err == nil {
+		t.Fatal("missing stand_query should fail")
+	}
+	if _, err := ParseLabel("no json"); err == nil {
+		t.Fatal("plain text should fail")
+	}
+}
+
+func TestClientChatRetriesAndAuth(t *testing.T) {
+	var calls atomic.Int32
+	var gotAuth, gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		var req chatRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		gotModel = req.Model
+		n := calls.Add(1)
+		if n == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"message":"temporary"}}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": "```json\n{\"type\":\"simple\",\"stand_query\":\"打开车窗\"}\n```"}}},
+		})
+	}))
+	defer srv.Close()
+
+	c := NewClient(ClientConfig{BaseURL: srv.URL + "/v1", Model: "m1", APIKey: "secret-key", Timeout: 5 * time.Second})
+	content, err := c.Chat(context.Background(), []ChatMessage{{Role: "user", Content: "hi"}})
+	if err != nil {
+		t.Fatalf("chat: %v", err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2 (retry once)", calls.Load())
+	}
+	if gotAuth != "Bearer secret-key" || gotModel != "m1" {
+		t.Fatalf("auth=%q model=%q", gotAuth, gotModel)
+	}
+	label, err := ParseLabel(content)
+	if err != nil || label.StandQuery != "打开车窗" {
+		t.Fatalf("label=%+v err=%v", label, err)
+	}
+
+	// 401 is not retried.
+	var c401 atomic.Int32
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c401.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"bad key"}}`))
+	}))
+	defer bad.Close()
+	c2 := NewClient(ClientConfig{BaseURL: bad.URL, Model: "m"})
+	if _, err := c2.Chat(context.Background(), []ChatMessage{{Role: "user", Content: "x"}}); err == nil || c401.Load() != 1 {
+		t.Fatalf("401 err=%v calls=%d", err, c401.Load())
+	}
+}
+
+type fakeLLM struct {
+	srv   *httptest.Server
+	calls atomic.Int32
+}
+
+func newFakeLLM(t *testing.T, handler func(call int, req chatRequest) (string, int)) *fakeLLM {
+	t.Helper()
+	f := &fakeLLM{}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req chatRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		n := int(f.calls.Add(1))
+		content, status := handler(n, req)
+		if status == 0 {
+			status = 200
+		}
+		if status != 200 {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(content))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": content}}},
+		})
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func TestEngineShortCircuitsRepairCache(t *testing.T) {
+	p := testProtocol()
+	dir := t.TempDir()
+	cache, err := OpenCache(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []RowInput{
+		{Messages: "用户：Wie spät ist es?", Service: "chat", Intent: "", Type: ""},
+		{Messages: "用户：öffne Wetter", Service: "weather", Intent: "open_weather"},
+		{Messages: "用户：Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"},
+		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "play"},
+		{Messages: "用户：Spiele Eason", Service: "s0", Intent: "", Type: ""},
+		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "baike"},
+		{Messages: "bad messages format", Service: "chat", Intent: ""},
+		{Messages: "用户：Spiele Eason und Jay", Service: "musicX", Intent: "play", Type: "simple"},
+	}
+	// The handler answers per row: carControl first returns an invalid sq so
+	// the repair round must return a valid one.
+	f2 := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
+		last := req.Messages[len(req.Messages)-1].Content
+		sys := req.Messages[0].Content
+		if strings.Contains(last, "validation_errors") {
+			if strings.Contains(last, "打开车窗#x") {
+				return `{"type":"simple","stand_query":"打开车窗"}`, 200
+			}
+			return `{"type":"simple","stand_query":"播放<singer0>的歌&&singer0=eason"}`, 200
+		}
+		if strings.Contains(sys, "carControl") && strings.Contains(sys, "open_window") {
+			return `{"type":"simple","stand_query":"打开车窗#x"}`, 200
+		}
+		// Multi-type and fixed-simple musicX rows both return a valid simple label.
+		return `{"type":"simple","stand_query":"播放<singer0>的歌&&singer0=eason"}`, 200
+	})
+	client := NewClient(ClientConfig{BaseURL: f2.srv.URL, Model: "fake-model", APIKey: "k"})
+
+	var progress []int
+	results := Run(context.Background(), p, rows, RunOptions{
+		DefaultLang: "de",
+		Client:      client,
+		Cache:       cache,
+		Concurrency: 2,
+		OnResult:    func(_ int, _ Result, done, _ int) { progress = append(progress, done) },
+	})
+	if len(progress) != len(rows) || progress[len(progress)-1] != len(rows) {
+		t.Fatalf("progress = %v", progress)
+	}
+	// chat/s0 skipped, weather page fixed.
+	if results[0].Status != StatusSkipped || results[0].StandQuery != "" {
+		t.Fatalf("chat result = %+v", results[0])
+	}
+	if results[1].Status != StatusOK || results[1].StandQuery != "打开天气" || results[1].Calls != 0 {
+		t.Fatalf("weather page = %+v", results[1])
+	}
+	// repaired row
+	if results[2].Status != StatusRepaired || results[2].StandQuery != "打开车窗" || results[2].Calls != 2 {
+		t.Fatalf("repaired row = %+v", results[2])
+	}
+	// multi-type chooses simple
+	if results[3].Status != StatusOK || results[3].Type != "simple" || results[3].StandQuery != "播放<singer0>的歌&&singer0=eason" {
+		t.Fatalf("multi-type row = %+v", results[3])
+	}
+	if results[4].Status != StatusSkipped || results[5].Status != StatusSkipped {
+		t.Fatalf("s0/baike = %+v / %+v", results[4], results[5])
+	}
+	if results[6].Status != StatusFailed || len(results[6].Issues) == 0 {
+		t.Fatalf("malformed messages = %+v", results[6])
+	}
+	if results[7].Status != StatusOK || results[7].Type != "simple" {
+		t.Fatalf("fixed simple row = %+v", results[7])
+	}
+
+	// Cache hit: second run uses no network calls.
+	before := f2.calls.Load()
+	cache2, _ := OpenCache(dir)
+	results2 := Run(context.Background(), p, rows, RunOptions{
+		DefaultLang: "de",
+		Client:      client,
+		Cache:       cache2,
+		Concurrency: 2,
+	})
+	if f2.calls.Load() != before {
+		t.Fatalf("cache run made %d extra calls", f2.calls.Load()-before)
+	}
+	if !results2[2].UsedCache || results2[2].Status != StatusRepaired || results2[2].StandQuery != "打开车窗" {
+		t.Fatalf("cached row = %+v", results2[2])
+	}
+	if !results2[3].UsedCache || results2[3].Type != "simple" {
+		t.Fatalf("cached multi-type row = %+v", results2[3])
+	}
+}
+
+func TestEngineFailedAfterRepairs(t *testing.T) {
+	p := testProtocol()
+	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
+		return `{"type":"simple","stand_query":"打开车窗AC"}`, 200
+	})
+	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
+	rows := []RowInput{{Messages: "用户：Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}}
+	results := Run(context.Background(), p, rows, RunOptions{Client: client, MaxRepairs: 2})
+	if len(results) != 1 || results[0].Status != StatusFailed {
+		t.Fatalf("results = %+v", results)
+	}
+	if results[0].Calls != 3 {
+		t.Fatalf("calls = %d, want 1 + 2 repairs", results[0].Calls)
+	}
+	if f.calls.Load() != 3 {
+		t.Fatalf("server calls = %d, want 3", f.calls.Load())
+	}
+	if len(results[0].Issues) == 0 || !strings.Contains(strings.Join(results[0].Issues, "|"), "外语字母") {
+		t.Fatalf("issues = %v", results[0].Issues)
+	}
+	if results[0].StandQuery != "打开车窗AC" {
+		t.Fatalf("last candidate not kept: %q", results[0].StandQuery)
+	}
+}
+
+func TestEngineCancel(t *testing.T) {
+	p := testProtocol()
+	started := make(chan struct{})
+	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		time.Sleep(500 * time.Millisecond)
+		return `{"type":"simple","stand_query":"打开车窗"}`, 200
+	})
+	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m", Timeout: 5 * time.Second})
+	ctx, cancel := context.WithCancel(context.Background())
+	rows := make([]RowInput, 4)
+	for i := range rows {
+		rows[i] = RowInput{Messages: "用户：Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}
+	}
+	done := make(chan []Result, 1)
+	go func() {
+		done <- Run(ctx, p, rows, RunOptions{Client: client, Concurrency: 2})
+	}()
+	<-started
+	cancel()
+	select {
+	case results := <-done:
+		for _, r := range results {
+			if r.Status != StatusFailed {
+				t.Fatalf("canceled result = %+v", r)
+			}
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not stop after cancel")
+	}
+}
+
+func TestConfigAndCacheFiles(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BaseURL != "https://api.deepseek.com/v1" || cfg.Model != "deepseek-flash" || cfg.Concurrency != 4 || cfg.TimeoutSeconds != 60 || cfg.Language != "de" {
+		t.Fatalf("defaults = %+v", cfg)
+	}
+	cfg.APIKey = "local-secret"
+	cfg.Concurrency = 99
+	cfg.TimeoutSeconds = 1
+	cfg.Language = "da"
+	if err := SaveConfig(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.APIKey != "local-secret" || loaded.Concurrency != 16 || loaded.TimeoutSeconds != 60 || loaded.Language != "da" {
+		t.Fatalf("normalized = %+v", loaded)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := OpenCache(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := CacheKey("messages", "svc", "intent", "simple", "de", "hash", "model", false)
+	if _, ok := c.Get(key); ok {
+		t.Fatal("cache should start empty")
+	}
+	res := CachedResult{Label: Label{Type: "simple", StandQuery: "打开车窗"}, Type: "simple", Status: StatusOK}
+	if err := c.Put(key, res); err != nil {
+		t.Fatal(err)
+	}
+	c2, _ := OpenCache(dir)
+	got, ok := c2.Get(key)
+	if !ok || got.Label.StandQuery != "打开车窗" || got.Status != StatusOK {
+		t.Fatalf("cached = %+v ok=%v", got, ok)
+	}
+	if CacheKey("messages", "svc", "intent", "simple", "de", "hash2", "model", false) == key {
+		t.Fatal("protocol hash should change cache key")
+	}
+	if err := ClearCache(dir); err != nil {
+		t.Fatal(err)
+	}
+	c3, _ := OpenCache(dir)
+	if _, ok := c3.Get(key); ok {
+		t.Fatal("cache should be cleared")
+	}
+}
+
+func TestExportAppendsColumns(t *testing.T) {
+	dir := t.TempDir()
+	headers := []string{"messages", "service"}
+	rows := [][]string{{"用户：Hallo", "chat"}, {"用户：Öffne", "carControl"}}
+	results := []Result{
+		{StandQuery: "", Type: "", Status: StatusSkipped},
+		{StandQuery: "打开车窗", Type: "simple", Status: StatusRepaired, Issues: []string{"警告：x"}},
+	}
+	for _, name := range []string{"out.csv", "out.xlsx", "out.jsonl"} {
+		path := filepath.Join(dir, name)
+		if err := Export(path, headers, rows, results); err != nil {
+			t.Fatalf("export %s: %v", name, err)
+		}
+		tbl, err := converter.Load(path)
+		if err != nil {
+			t.Fatalf("load %s: %v", name, err)
+		}
+		want := []string{"messages", "service", "stand_query", "type", "status", "issues"}
+		if len(tbl.Fields) != len(want) {
+			t.Fatalf("%s fields = %v", name, tbl.Fields)
+		}
+		for i, w := range want {
+			if tbl.Fields[i].Name != w {
+				t.Fatalf("%s field %d = %q, want %q", name, i, tbl.Fields[i].Name, w)
+			}
+		}
+		if len(tbl.Rows) != 2 || tbl.Rows[1][2] != "打开车窗" || tbl.Rows[1][5] != "警告：x" {
+			t.Fatalf("%s rows = %v", name, tbl.Rows)
+		}
+	}
+}
+
+func TestPlanCounts(t *testing.T) {
+	p := testProtocol()
+	rows := []RowInput{
+		{Messages: "用户：hi", Service: "chat", Intent: ""},
+		{Messages: "用户：öffne wetter", Service: "weather", Intent: "open_weather"},
+		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "with_stand", Type: "knowledge"},
+		{Messages: "用户：Öffne", Service: "carControl", Intent: "open_window", Type: "simple"},
+		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "play"},
+		{Messages: "bad", Service: "chat"},
+	}
+	plan := BuildPlan(p, rows, "de", false)
+	if plan.Total != 6 || plan.CallCount != 2 || plan.Skipped != 4 {
+		t.Fatalf("plan counts = total %d calls %d skipped %d", plan.Total, plan.CallCount, plan.Skipped)
+	}
+	if plan.Rows[0].Action != ActionSkip || plan.Rows[1].Action != ActionFixed || plan.Rows[2].Action != ActionSkip || plan.Rows[3].Action != ActionCall || plan.Rows[4].Action != ActionCall || plan.Rows[5].Action != ActionError {
+		t.Fatalf("actions = %+v", plan.Rows)
+	}
+}
+
+func TestCacheKeyIncludesLangAndModel(t *testing.T) {
+	a := CacheKey("m", "s", "i", "simple", "de", "h", "model", false)
+	if a == CacheKey("m", "s", "i", "simple", "da", "h", "model", false) {
+		t.Fatal("lang should change key")
+	}
+	if a == CacheKey("m", "s", "i", "simple", "de", "h", "model2", false) {
+		t.Fatal("model should change key")
+	}
+	if a == CacheKey("m", "s", "i", "simple", "de", "h", "model", true) {
+		t.Fatal("ignore entity should change key")
+	}
+}

@@ -198,8 +198,11 @@ func (a *App) View() {
 		OnFileDrop(a.ImportPaths).
 		Children(func() {
 			a.titlebar()
-			ui.Show(a.hasTable, a.page, a.emptyState)
-			ui.Show(a.hasTable, a.tabBar)
+			ui.Show(func() bool { return a.tool.Get() != store.StandQueryTool }, func() {
+				ui.Show(a.hasTable, a.page, a.emptyState)
+				ui.Show(a.hasTable, a.tabBar)
+			})
+			ui.Show(func() bool { return a.tool.Get() == store.StandQueryTool }, a.standQueryView)
 		})
 	a.dialogs()
 	// settings dialog is built with the others below
@@ -215,6 +218,11 @@ func (a *App) View() {
 	})
 	ui.Watch(a.tab.Get, func(_, _ int) {
 		a.c.Post(a.scrollToTab)
+	})
+	ui.Watch(a.tool.Get, func(v, _ string) {
+		if v == store.StandQueryTool {
+			a.c.Post(a.ensureStandQuery)
+		}
 	})
 	ui.Watch(a.vw.Get, func(_, _ float32) {
 		a.c.Post(a.realignTab)
@@ -314,6 +322,7 @@ type fieldgoTool struct {
 
 var fieldgoTools = []fieldgoTool{
 	{ID: store.ConvertTool, Title: "表格转换", Ready: true},
+	{ID: store.StandQueryTool, Title: "stand_query 生成", Ready: true},
 }
 
 func (a *App) toolTitle() string {
@@ -337,7 +346,7 @@ func (a *App) toolMenu(m *ui.Menu) {
 			continue
 		}
 		id := t.ID
-		m.Item(title).OnClick(func() { a.tool.Set(id) })
+		m.Item(title).OnClick(func() { a.setTool(id) })
 	}
 	m.Separator()
 	m.Item("更多批处理工具（即将加入）").Disabled(true)
@@ -369,7 +378,7 @@ func (a *App) titlebar() {
 				ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Border))
 				ui.Icon(iconFile).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 				ui.Text(func() string {
-					t := a.table.Get()
+					t := a.activeTable()
 					if t == nil || len(t.Fields) == 0 {
 						return "未打开源表"
 					}
@@ -382,9 +391,12 @@ func (a *App) titlebar() {
 				ui.Icon(iconExternal).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 			})
 		})
-		ui.Show(func() bool { return size.Get().Width >= 1000 && a.hasTable() }, func() {
+		ui.Show(func() bool {
+			t := a.activeTable()
+			return size.Get().Width >= 1000 && t != nil && len(t.Fields) > 0
+		}, func() {
 			ui.Text(func() string {
-				t := a.table.Get()
+				t := a.activeTable()
 				if t == nil {
 					return ""
 				}
@@ -431,22 +443,40 @@ func (a *App) titlebar() {
 func (a *App) titleActions() {
 	size := a.c.Size()
 	wide := func() bool { return size.Get().Width >= 820 }
+	isSQ := func() bool { return a.tool.Get() == store.StandQueryTool }
+	openLabel := func() string {
+		if isSQ() {
+			return "打开输入表"
+		}
+		return "打开源表"
+	}
+	exportLabel := func() string {
+		if isSQ() {
+			return "导出结果"
+		}
+		return "导出新表"
+	}
 	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		ui.Show(wide, func() {
-			ui.Button("").Label("打开源表").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
+			ui.Button("").Label(openLabel).Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseImport).Children(func() {
 				ui.Icon(iconImport).Style(s.Width(14), s.Height(14))
 				ui.Text("打开")
 			})
-			ui.Button("").Label("导出新表").Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseExport).Children(func() {
+			ui.Button("").Label(exportLabel).Disabled(a.busy).Style(tableActionStyle).OnClick(a.ChooseExport).Children(func() {
 				ui.Icon(iconExport).Style(s.Width(14), s.Height(14))
 				ui.Text("导出")
 			})
 		}, func() {
-			ui.Button("").Label("打开源表").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("打开源表").OnClick(a.ChooseImport).Children(func() {
+			ui.Button("").Label(openLabel).Disabled(a.busy).Style(titleIconBtnStyle).Tooltip(openLabel).OnClick(a.ChooseImport).Children(func() {
 				ui.Icon(iconImport).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Button("").Label("导出新表").Disabled(a.busy).Style(titleIconBtnStyle).Tooltip("导出新表").OnClick(a.ChooseExport).Children(func() {
+			ui.Button("").Label(exportLabel).Disabled(a.busy).Style(titleIconBtnStyle).Tooltip(exportLabel).OnClick(a.ChooseExport).Children(func() {
 				ui.Icon(iconExport).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+		})
+		ui.Show(isSQ, func() {
+			ui.Button("").Label("工具设置").Style(titleIconBtnStyle).Tooltip("工具设置").OnClick(func() { a.sq.settingsOpen.Set(true) }).Children(func() {
+				ui.Icon(iconGear).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 			})
 		})
 		ui.Button("").Label("设置").Style(titleIconBtnStyle).Tooltip("设置").OnClick(func() { a.settingsOpen.Set(true) }).Children(func() {
@@ -2558,6 +2588,7 @@ func (a *App) dialogs() {
 		})
 	})
 	a.settingsDialog()
+	a.standQueryDialogs()
 }
 
 func (a *App) settingsDialog() {
@@ -2736,6 +2767,30 @@ func (a *App) settingsData() {
 
 func (a *App) settingsToolCard(tool fieldgoTool) {
 	dir, _ := store.ToolDir(tool.ID)
+	if tool.ID == store.StandQueryTool {
+		ui.Column().Style(
+			s.Width(s.Fill), s.Padding(12, 12, 10, 12), s.Gap(6),
+			s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Radius(7),
+		).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+					ui.Text(tool.Title).Style(s.FontSize(12), s.FontWeight(s.Semibold))
+					ui.Text("tools/"+tool.ID+"/").Style(s.Font(monoStyleFont()), s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+				})
+				ui.Button("打开工具目录").Style(s.Height(28), s.FontSize(11.5)).OnClick(func() {
+					if dir, err := store.ToolDir(tool.ID); err == nil {
+						_ = osMkdirAll(dir)
+						if err := mygo.Shell.OpenPath(dir); err != nil {
+							a.toastError("无法打开文件夹：" + err.Error())
+						}
+					}
+				})
+			})
+			ui.Text("config.json      工具设置与列映射（含本机 API Key）\ncache.jsonl      生成结果内容哈希缓存\nruns/            生成与导出运行记录\nprojects/        输入表项目").Style(s.Font(monoStyleFont()), s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+		})
+		return
+	}
 	ui.Column().Style(
 		s.Width(s.Fill), s.Padding(12, 12, 10, 12), s.Gap(6),
 		s.Background(s.Palette.SurfaceHover), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
@@ -2775,7 +2830,7 @@ func (a *App) settingsToolCard(tool fieldgoTool) {
 func (a *App) settingsAbout() {
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		ui.Text("FieldGo "+appVersion).Style(s.FontSize(15), s.FontWeight(s.Semibold))
-		ui.Text("表格批处理工具集：当前工具为「表格转换」，按项目组织源表、规则与运行记录。").Style(hintStyle)
+		ui.Text("表格批处理工具集：当前包含「表格转换」与「stand_query 生成」。").Style(hintStyle)
 		ui.Divider()
 		ui.Text("支持格式：xlsx、xls、csv、tsv、txt、jsonl").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 		ui.Text("MyGo 原生界面 · 本地转换，不上传数据").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
