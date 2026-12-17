@@ -535,3 +535,45 @@ func TestStandQueryProtocolImportExportRestore(t *testing.T) {
 		t.Fatalf("restart did not restore imported protocol: %+v", a2.sq.protocol)
 	}
 }
+
+func TestStandQueryPreviewClearsOnNewTable(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	oldTable, err := converter.Load(writeTempCSV(t, dir, "old.csv", "messages,service,intent\n用户：Öffne,carControl,open_window\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(oldTable)
+	a.sq.resultData = []standquery.Result{{StandQuery: "旧结果文本", Type: "simple", Status: standquery.StatusOK}}
+	a.sqPublishResults()
+	tt.Frame()
+	if !tt.HasText("旧结果文本") {
+		t.Fatalf("old preview not rendered: %v", tt.Texts())
+	}
+	newTable, err := converter.Load(writeTempCSV(t, dir, "new.csv", "messages,service,intent\n用户：Hallo,chat,\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(newTable)
+	tt.Frame()
+	if tt.HasText("旧结果文本") {
+		t.Fatalf("old preview remained after importing a new table: %v", tt.Texts())
+	}
+	if tt.HasText("尚未生成") == false {
+		t.Fatalf("new table should show empty result state: %v", tt.Texts())
+	}
+}
+
+func writeTempCSV(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

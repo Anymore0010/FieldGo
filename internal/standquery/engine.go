@@ -107,6 +107,23 @@ func planRow(p *Protocol, row RowInput, defaultLang string) RowPlan {
 		if len(types) == 1 {
 			typeInput = types[0]
 		} else {
+			allNoSQ := true
+			for _, t := range types {
+				tb, ok := p.TypeBlock(service, intent, t)
+				if !ok || tb.StandQuery {
+					allNoSQ = false
+					break
+				}
+			}
+			if allNoSQ {
+				chosen := types[0]
+				return RowPlan{
+					Action: ActionSkip,
+					Type:   chosen,
+					Turns:  turns,
+					Result: Result{StandQuery: "", Type: chosen, Status: StatusSkipped},
+				}
+			}
 			// Let the model choose among the allowed types.
 			return RowPlan{Action: ActionCall, Type: "", Turns: turns}
 		}

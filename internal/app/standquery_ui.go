@@ -131,6 +131,11 @@ func (a *App) sqToolDir() string {
 	return dir
 }
 
+func (sq *standQueryState) clearResults() {
+	sq.results.Set(&sqResultsState{})
+	sq.resultsVer.Update(func(v int) int { return v + 1 })
+}
+
 func (sq *standQueryState) resultsRows() []standquery.Result {
 	st := sq.results.Get()
 	if st == nil {
@@ -380,7 +385,7 @@ func (a *App) sqRestoreBuiltinProtocol() {
 func (a *App) sqApplyTable(t *converter.Table) {
 	sq := a.sq
 	sq.table.Set(t)
-	sq.results.Set(&sqResultsState{})
+	sq.clearResults()
 	sq.resultData = nil
 	sq.progress.Set(sqProgress{})
 	a.sqAutoMatchColumns(t)
@@ -727,7 +732,7 @@ func (a *App) sqOnResult(index int, res standquery.Result, done, total int) {
 func (a *App) sqPublishResults() {
 	sq := a.sq
 	if len(sq.resultData) == 0 {
-		sq.results.Set(&sqResultsState{})
+		sq.clearResults()
 		return
 	}
 	snap := make([]standquery.Result, len(sq.resultData))

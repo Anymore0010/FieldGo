@@ -45,6 +45,13 @@ func testProtocol() *Protocol {
 						Status: "active", Zh: "音乐百科",
 						Types: []TypeBlock{{Type: "knowledge", StandQuery: false, Templates: []string{"介绍一下<singer0>"}}},
 					},
+					"all_no_sq": {
+						Status: "active", Zh: "多类型全无sq",
+						Types: []TypeBlock{
+							{Type: "knowledge", StandQuery: false, Templates: []string{"甲"}},
+							{Type: "state", StandQuery: false, Templates: []string{"乙"}},
+						},
+					},
 					"old": {
 						Status: "deprecated", Zh: "已废弃",
 						Types: []TypeBlock{{Type: "simple", StandQuery: true, Templates: []string{"旧意图"}}},
@@ -1064,5 +1071,44 @@ func TestProtocolChangeInvalidatesCacheKey(t *testing.T) {
 	r2 := Run(context.Background(), pB, rows, RunOptions{Client: client, Cache: cache2})
 	if r2[0].UsedCache || f.calls.Load() != 2 {
 		t.Fatalf("protocol change should miss cache: %+v calls=%d", r2[0], f.calls.Load())
+	}
+}
+
+func TestPlanAllNoSQMultiTypeSkipsWithoutModel(t *testing.T) {
+	p := testProtocol()
+	rows := []RowInput{{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "all_no_sq"}}
+	plan := BuildPlan(p, rows, "de", false)
+	if plan.CallCount != 0 || plan.Skipped != 1 {
+		t.Fatalf("plan = calls %d skipped %d", plan.CallCount, plan.Skipped)
+	}
+	rp := plan.Rows[0]
+	if rp.Action != ActionSkip || rp.Result.Status != StatusSkipped || rp.Result.StandQuery != "" {
+		t.Fatalf("row plan = %+v", rp)
+	}
+}
+
+func TestProtocolHashIgnoresFormatting(t *testing.T) {
+	pretty := minimalProtocolBytes(true, []string{"导航到<poi>"})
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, pretty); err != nil {
+		t.Fatal(err)
+	}
+	p1, err := ParseProtocolBytes(pretty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := ParseProtocolBytes(compact.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1.Hash != p2.Hash {
+		t.Fatalf("formatting-only change altered hash: %s != %s", p1.Hash, p2.Hash)
+	}
+	changed, err := ParseProtocolBytes(minimalProtocolBytes(true, []string{"前往<poi>"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed.Hash == p1.Hash {
+		t.Fatal("template change should alter hash")
 	}
 }
