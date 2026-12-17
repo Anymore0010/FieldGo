@@ -88,13 +88,13 @@ func (a *App) saveSessionNow() {
 		Merge:   a.sessionMerge,
 		RuleID:  a.ruleID,
 	}
-	_ = saveSession(a.tool.Peek(), s)
+	_ = saveSession(store.ConvertTool, s)
 }
 
 // restoreSession reopens the source files from the previous run. When there
 // is no session, the app stays on the first-run open prompt.
 func (a *App) restoreSession() {
-	s := loadSession(a.tool.Peek())
+	s := loadSession(store.ConvertTool)
 	migratedID, migrated := a.migrateLegacyRules()
 	if s.RuleID != "" {
 		if !a.selectStoredRule(s.RuleID) {

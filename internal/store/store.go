@@ -47,11 +47,12 @@ func Root() (string, error) {
 	return filepath.Join(base, "FieldGo"), nil
 }
 
-// Settings is the app's appearance and zoom state.
+// Settings is the app's appearance, zoom and active tool state.
 type Settings struct {
 	Schema     string  `json:"schema"`
 	Zoom       float64 `json:"zoom"`
 	Appearance string  `json:"appearance,omitempty"`
+	Tool       string  `json:"tool,omitempty"`
 }
 
 // Workspace is the part of the UI restored on the next launch.

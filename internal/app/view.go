@@ -266,6 +266,9 @@ func (a *App) View() {
 	})
 	a.c.Post(func() {
 		a.restoreSession()
+		if a.tool.Peek() == store.StandQueryTool {
+			a.ensureStandQuery()
+		}
 	})
 }
 

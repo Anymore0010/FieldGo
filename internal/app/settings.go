@@ -51,7 +51,7 @@ func appearanceName(i int) string {
 	}
 }
 
-func saveSettings(zoomPercent float64, appearance string) error {
+func saveSettings(zoomPercent float64, appearance, tool string) error {
 	zoom := zoomPercent / 100
 	if zoom < zoomMin/100 {
 		zoom = zoomMin / 100
@@ -62,7 +62,10 @@ func saveSettings(zoomPercent float64, appearance string) error {
 	if appearance != "light" && appearance != "dark" {
 		appearance = "system"
 	}
-	if err := store.SaveSettings(store.Settings{Zoom: zoom, Appearance: appearance}); err != nil {
+	if tool != store.StandQueryTool && tool != store.ConvertTool {
+		tool = store.ConvertTool
+	}
+	if err := store.SaveSettings(store.Settings{Zoom: zoom, Appearance: appearance, Tool: tool}); err != nil {
 		return fmt.Errorf("无法保存设置：%w", err)
 	}
 	return nil

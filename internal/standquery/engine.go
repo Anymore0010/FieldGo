@@ -15,13 +15,17 @@ const (
 	StatusFailed   = "failed"
 )
 
-// RowInput is one input row after column mapping.
+// RowInput is one input row after column mapping. UID groups rows into one
+// conversation; Text is this row's user utterance and System is the optional
+// assistant reply used once the row becomes history for a later turn.
 type RowInput struct {
-	Messages string
-	Service  string
-	Intent   string
-	Type     string
-	Lang     string
+	UID     string
+	Text    string
+	System  string
+	Service string
+	Intent  string
+	Type    string
+	Lang    string
 }
 
 // Result is the generated output for one input row.
@@ -44,11 +48,12 @@ const (
 
 // RowPlan is the deterministic decision for one row before any LLM call.
 type RowPlan struct {
-	Action string
-	Type   string // resolved type, empty when the model must choose
-	Result Result
-	Turns  []Turn
-	Err    string
+	Action  string
+	Type    string // resolved type, empty when the model must choose
+	Result  Result
+	Turns   []Turn
+	Context string // rendered context used for caching and preview
+	Err     string
 }
 
 // BatchPlan summarizes a table.
@@ -63,8 +68,9 @@ type BatchPlan struct {
 // touching the network.
 func BuildPlan(p *Protocol, rows []RowInput, defaultLang string, ignoreEntity bool) BatchPlan {
 	plan := BatchPlan{Total: len(rows), Rows: make([]RowPlan, len(rows))}
+	contexts := BuildContexts(rows)
 	for i, row := range rows {
-		rp := planRow(p, row, defaultLang)
+		rp := planRow(p, row, contexts[i], defaultLang)
 		plan.Rows[i] = rp
 		if rp.Action == ActionCall {
 			plan.CallCount++
@@ -74,7 +80,7 @@ func BuildPlan(p *Protocol, rows []RowInput, defaultLang string, ignoreEntity bo
 	return plan
 }
 
-func planRow(p *Protocol, row RowInput, defaultLang string) RowPlan {
+func planRow(p *Protocol, row RowInput, ctx RowContext, defaultLang string) RowPlan {
 	service := strings.TrimSpace(row.Service)
 	intent := strings.TrimSpace(row.Intent)
 	typeInput := strings.TrimSpace(row.Type)
@@ -83,12 +89,13 @@ func planRow(p *Protocol, row RowInput, defaultLang string) RowPlan {
 		lang = defaultLang
 	}
 	lang = NormalizeLang(lang)
-	fail := func(msg string) RowPlan {
-		return RowPlan{Action: ActionError, Result: Result{Status: StatusFailed, Issues: []string{msg}}}
+	if ctx.Err != "" {
+		return RowPlan{Action: ActionError, Result: Result{Status: StatusFailed, Issues: []string{"上下文无效：" + ctx.Err}}}
 	}
-	turns, err := ParseMessages(row.Messages)
-	if err != nil {
-		return fail("messages 解析失败：" + err.Error())
+	turns := ctx.Turns
+	contextText := RenderMessages(turns)
+	fail := func(msg string) RowPlan {
+		return RowPlan{Action: ActionError, Turns: turns, Context: contextText, Result: Result{Status: StatusFailed, Issues: []string{msg}}}
 	}
 	if service == "" {
 		return fail("service 为空")
@@ -118,14 +125,15 @@ func planRow(p *Protocol, row RowInput, defaultLang string) RowPlan {
 			if allNoSQ {
 				chosen := types[0]
 				return RowPlan{
-					Action: ActionSkip,
-					Type:   chosen,
-					Turns:  turns,
-					Result: Result{StandQuery: "", Type: chosen, Status: StatusSkipped},
+					Action:  ActionSkip,
+					Type:    chosen,
+					Turns:   turns,
+					Context: contextText,
+					Result:  Result{StandQuery: "", Type: chosen, Status: StatusSkipped},
 				}
 			}
 			// Let the model choose among the allowed types.
-			return RowPlan{Action: ActionCall, Type: "", Turns: turns}
+			return RowPlan{Action: ActionCall, Type: "", Turns: turns, Context: contextText}
 		}
 	}
 	tb, ok := p.TypeBlock(service, intent, typeInput)
@@ -134,21 +142,23 @@ func planRow(p *Protocol, row RowInput, defaultLang string) RowPlan {
 	}
 	if !tb.StandQuery {
 		return RowPlan{
-			Action: ActionSkip,
-			Type:   typeInput,
-			Turns:  turns,
-			Result: Result{StandQuery: "", Type: typeInput, Status: StatusSkipped},
+			Action:  ActionSkip,
+			Type:    typeInput,
+			Turns:   turns,
+			Context: contextText,
+			Result:  Result{StandQuery: "", Type: typeInput, Status: StatusSkipped},
 		}
 	}
 	if fixed, ok := p.FixedStandQuery(service, intent, typeInput); ok {
 		return RowPlan{
-			Action: ActionFixed,
-			Type:   typeInput,
-			Turns:  turns,
-			Result: Result{StandQuery: fixed, Type: typeInput, Status: StatusOK},
+			Action:  ActionFixed,
+			Type:    typeInput,
+			Turns:   turns,
+			Context: contextText,
+			Result:  Result{StandQuery: fixed, Type: typeInput, Status: StatusOK},
 		}
 	}
-	return RowPlan{Action: ActionCall, Type: typeInput, Turns: turns}
+	return RowPlan{Action: ActionCall, Type: typeInput, Turns: turns, Context: contextText}
 }
 
 // RunOptions configures a batch run.
@@ -267,7 +277,7 @@ func processCall(ctx context.Context, p *Protocol, row RowInput, rp RowPlan, opt
 
 	var cacheKey string
 	if opts.Cache != nil && opts.Client != nil {
-		cacheKey = CacheKey(strings.TrimSpace(row.Messages), service, intent, typeInput, lang, p.Hash, opts.Client.Config().Model, opts.IgnoreEntity)
+		cacheKey = CacheKey(rp.Context, service, intent, typeInput, lang, p.Hash, opts.Client.Config().Model, opts.IgnoreEntity)
 		if cached, ok := opts.Cache.Get(cacheKey); ok {
 			return Result{
 				StandQuery: cached.Label.StandQuery,

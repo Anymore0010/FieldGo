@@ -178,49 +178,45 @@ func TestEmbeddedProtocolLoads(t *testing.T) {
 	}
 }
 
-func TestParseMessages(t *testing.T) {
-	text := "用户：Öffne das Fenster\n系统：Welches Fenster?\n用户：Das linke"
-	turns, err := ParseMessages(text)
-	if err != nil {
-		t.Fatal(err)
+func TestBuildContextsByUID(t *testing.T) {
+	rows := []RowInput{
+		{UID: "u1", Text: "Öffne das Fenster", System: "Welches Fenster?"},
+		{UID: "u2", Text: "Wie spät ist es?"},
+		{UID: "u1", Text: "Das linke"},
+		{UID: "", Text: "Hallo"},
+		{UID: "", Text: "Wie geht es dir?"},
+		{UID: "u3", Text: ""},
 	}
-	if len(turns) != 2 || turns[0].User != "Öffne das Fenster" || turns[0].System != "Welches Fenster?" || turns[1].User != "Das linke" {
-		t.Fatalf("turns = %+v", turns)
+	ctxs := BuildContexts(rows)
+	if len(ctxs) != len(rows) {
+		t.Fatalf("contexts = %d", len(ctxs))
 	}
-	if got := CurrentQuery(turns); got != "Das linke" {
+	// Second turn of u1 carries the first turn and its system reply as history.
+	if len(ctxs[2].Turns) != 2 || ctxs[2].Turns[0].User != "Öffne das Fenster" || ctxs[2].Turns[0].System != "Welches Fenster?" || ctxs[2].Turns[1].User != "Das linke" || ctxs[2].Turns[1].System != "" {
+		t.Fatalf("u1 turn2 context = %+v", ctxs[2].Turns)
+	}
+	if got := CurrentQuery(ctxs[2].Turns); got != "Das linke" {
 		t.Fatalf("current query = %q", got)
 	}
-	hist := History(turns)
+	hist := History(ctxs[2].Turns)
 	if len(hist) != 2 || hist[0]["content"] != "Öffne das Fenster" || hist[1]["role"] != "assistant" || hist[1]["content"] != "Welches Fenster?" {
 		t.Fatalf("history = %+v", hist)
 	}
-
-	jsonText := `[{"user":"Hallo","system":"Guten Tag"},{"user":"Wie geht es dir?"}]`
-	fromJSON, err := ParseMessages(jsonText)
-	if err != nil {
-		t.Fatal(err)
+	// Current turn never includes its own system reply.
+	if ctxs[0].Turns[0].System != "" {
+		t.Fatalf("first turn system should be ignored in its own context: %+v", ctxs[0].Turns)
 	}
-	if len(fromJSON) != 2 || fromJSON[0].System != "Guten Tag" || fromJSON[1].User != "Wie geht es dir?" {
-		t.Fatalf("json turns = %+v", fromJSON)
+	// Empty uid rows are independent single-turn contexts.
+	if len(ctxs[3].Turns) != 1 || len(ctxs[4].Turns) != 1 || ctxs[3].Turns[0].User != "Hallo" || ctxs[4].Turns[0].User != "Wie geht es dir?" {
+		t.Fatalf("empty uid contexts = %+v / %+v", ctxs[3].Turns, ctxs[4].Turns)
 	}
-
-	half := "用户: eins\n系统: zwei\n用户: drei"
-	fromHalf, err := ParseMessages(half)
-	if err != nil || len(fromHalf) != 2 || fromHalf[0].System != "zwei" || fromHalf[1].User != "drei" {
-		t.Fatalf("half colon turns = %+v, %v", fromHalf, err)
+	// Empty text is an error.
+	if ctxs[5].Err == "" {
+		t.Fatal("empty text should produce a context error")
 	}
-
-	if _, err := ParseMessages(""); err == nil {
-		t.Fatal("empty messages should fail")
-	}
-	if _, err := ParseMessages("{not array}"); err == nil {
-		t.Fatal("malformed rendered text should fail")
-	}
-	if _, err := ParseMessages(`[{"system":"hi"}]`); err == nil {
-		t.Fatal("missing user should fail")
-	}
-	if _, err := ParseMessages(`not-json`); err == nil {
-		t.Fatal("unrecognised text should fail")
+	// Later turns of a uid only see earlier rows of the same uid.
+	if len(ctxs[1].Turns) != 1 || ctxs[1].Turns[0].User != "Wie spät ist es?" {
+		t.Fatalf("u2 context = %+v", ctxs[1].Turns)
 	}
 }
 
@@ -556,14 +552,14 @@ func TestEngineShortCircuitsRepairCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := []RowInput{
-		{Messages: "用户：Wie spät ist es?", Service: "chat", Intent: "", Type: ""},
-		{Messages: "用户：öffne Wetter", Service: "weather", Intent: "open_weather"},
-		{Messages: "用户：Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"},
-		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "play"},
-		{Messages: "用户：Spiele Eason", Service: "s0", Intent: "", Type: ""},
-		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "baike"},
-		{Messages: "bad messages format", Service: "chat", Intent: ""},
-		{Messages: "用户：Spiele Eason und Jay", Service: "musicX", Intent: "play", Type: "simple"},
+		{Text: "Wie spät ist es?", Service: "chat", Intent: "", Type: ""},
+		{Text: "öffne Wetter", Service: "weather", Intent: "open_weather"},
+		{Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"},
+		{Text: "Spiele Eason", Service: "musicX", Intent: "play"},
+		{Text: "Spiele Eason", Service: "s0", Intent: "", Type: ""},
+		{Text: "Spiele Eason", Service: "musicX", Intent: "baike"},
+		{Text: "", Service: "chat", Intent: ""},
+		{Text: "Spiele Eason und Jay", Service: "musicX", Intent: "play", Type: "simple"},
 	}
 	// The handler answers per row: carControl first returns an invalid sq so
 	// the repair round must return a valid one.
@@ -640,13 +636,65 @@ func TestEngineShortCircuitsRepairCache(t *testing.T) {
 	}
 }
 
+func TestUIDContextSentToModel(t *testing.T) {
+	p := testProtocol()
+	var payloads []string
+	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
+		if len(req.Messages) > 1 {
+			payloads = append(payloads, req.Messages[len(req.Messages)-1].Content)
+		}
+		return `{"type":"simple","stand_query":"打开车窗"}`, 200
+	})
+	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
+	rows := []RowInput{
+		{UID: "u1", Text: "Öffne das Fenster", System: "Welches Fenster?", Service: "carControl", Intent: "open_window", Type: "simple"},
+		{UID: "u2", Text: "Spiele Eason", Service: "musicX", Intent: "play", Type: "simple"},
+		{UID: "u1", Text: "Das linke", Service: "carControl", Intent: "open_window", Type: "simple"},
+	}
+	results := Run(context.Background(), p, rows, RunOptions{Client: client, Concurrency: 1})
+	if len(results) != 3 {
+		t.Fatalf("results = %+v", results)
+	}
+	if len(payloads) != 3 {
+		t.Fatalf("payloads = %d, want 3", len(payloads))
+	}
+	// Row 3 (second turn of u1) must carry row 1 as history with its system reply.
+	var third map[string]any
+	if err := json.Unmarshal([]byte(payloads[2]), &third); err != nil {
+		t.Fatalf("payload json: %v (%s)", err, payloads[2])
+	}
+	if third["current_query"] != "Das linke" {
+		t.Fatalf("second turn current_query = %v", third["current_query"])
+	}
+	hist, _ := third["history"].([]any)
+	if len(hist) != 2 {
+		t.Fatalf("second turn history = %v", third["history"])
+	}
+	first, _ := hist[0].(map[string]any)
+	second, _ := hist[1].(map[string]any)
+	if first["role"] != "user" || first["content"] != "Öffne das Fenster" || second["role"] != "assistant" || second["content"] != "Welches Fenster?" {
+		t.Fatalf("second turn history content = %v", hist)
+	}
+	// Row 2 (different uid) is a single-turn context.
+	var secondRow map[string]any
+	if err := json.Unmarshal([]byte(payloads[1]), &secondRow); err != nil {
+		t.Fatal(err)
+	}
+	if secondRow["current_query"] != "Spiele Eason" {
+		t.Fatalf("u2 current_query = %v", secondRow["current_query"])
+	}
+	if h, _ := secondRow["history"].([]any); len(h) != 0 {
+		t.Fatalf("u2 history should be empty: %v", secondRow["history"])
+	}
+}
+
 func TestEngineFailedAfterRepairs(t *testing.T) {
 	p := testProtocol()
 	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
 		return `{"type":"simple","stand_query":"打开Fenster offnen"}`, 200
 	})
 	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
-	rows := []RowInput{{Messages: "用户：Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}}
+	rows := []RowInput{{Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}}
 	results := Run(context.Background(), p, rows, RunOptions{Client: client, MaxRepairs: 2})
 	if len(results) != 1 || results[0].Status != StatusFailed {
 		t.Fatalf("results = %+v", results)
@@ -680,7 +728,7 @@ func TestEngineCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	rows := make([]RowInput, 4)
 	for i := range rows {
-		rows[i] = RowInput{Messages: "用户：Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}
+		rows[i] = RowInput{Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}
 	}
 	done := make(chan []Result, 1)
 	go func() {
@@ -758,8 +806,8 @@ func TestConfigAndCacheFiles(t *testing.T) {
 
 func TestExportAppendsColumns(t *testing.T) {
 	dir := t.TempDir()
-	headers := []string{"messages", "service"}
-	rows := [][]string{{"用户：Hallo", "chat"}, {"用户：Öffne", "carControl"}}
+	headers := []string{"uid", "text", "service"}
+	rows := [][]string{{"1", "Hallo", "chat"}, {"2", "Öffne", "carControl"}}
 	results := []Result{
 		{StandQuery: "", Type: "", Status: StatusSkipped},
 		{StandQuery: "打开车窗", Type: "simple", Status: StatusRepaired, Issues: []string{"警告：x"}},
@@ -773,7 +821,7 @@ func TestExportAppendsColumns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("load %s: %v", name, err)
 		}
-		want := []string{"messages", "service", "stand_query", "type", "status", "issues"}
+		want := []string{"uid", "text", "service", "stand_query", "type", "status", "issues"}
 		if len(tbl.Fields) != len(want) {
 			t.Fatalf("%s fields = %v", name, tbl.Fields)
 		}
@@ -782,21 +830,41 @@ func TestExportAppendsColumns(t *testing.T) {
 				t.Fatalf("%s field %d = %q, want %q", name, i, tbl.Fields[i].Name, w)
 			}
 		}
-		if len(tbl.Rows) != 2 || tbl.Rows[1][2] != "打开车窗" || tbl.Rows[1][5] != "警告：x" {
+		if len(tbl.Rows) != 2 || tbl.Rows[1][3] != "打开车窗" || tbl.Rows[1][6] != "警告：x" {
 			t.Fatalf("%s rows = %v", name, tbl.Rows)
 		}
+	}
+}
+
+func TestExportOverwritesExistingColumns(t *testing.T) {
+	headers := []string{"uid", "text", "type", "stand_query"}
+	rows := [][]string{{"u1", "Öffne", "simple", "旧值"}}
+	results := []Result{{StandQuery: "打开车窗", Type: "simple", Status: StatusOK, Issues: []string{"warn"}}}
+	outHeaders, outRows := AppendResultColumns(headers, rows, results)
+	wantHeaders := []string{"uid", "text", "type", "stand_query", "status", "issues"}
+	if len(outHeaders) != len(wantHeaders) {
+		t.Fatalf("headers = %v", outHeaders)
+	}
+	for i, want := range wantHeaders {
+		if outHeaders[i] != want {
+			t.Fatalf("header %d = %q, want %q", i, outHeaders[i], want)
+		}
+	}
+	// Existing type/stand_query columns are overwritten in place, not duplicated.
+	if outRows[0][2] != "simple" || outRows[0][3] != "打开车窗" || outRows[0][4] != "ok" || outRows[0][5] != "warn" {
+		t.Fatalf("row = %v", outRows[0])
 	}
 }
 
 func TestPlanCounts(t *testing.T) {
 	p := testProtocol()
 	rows := []RowInput{
-		{Messages: "用户：hi", Service: "chat", Intent: ""},
-		{Messages: "用户：öffne wetter", Service: "weather", Intent: "open_weather"},
-		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "with_stand", Type: "knowledge"},
-		{Messages: "用户：Öffne", Service: "carControl", Intent: "open_window", Type: "simple"},
-		{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "play"},
-		{Messages: "bad", Service: "chat"},
+		{Text: "hi", Service: "chat", Intent: ""},
+		{Text: "öffne wetter", Service: "weather", Intent: "open_weather"},
+		{Text: "Spiele Eason", Service: "musicX", Intent: "with_stand", Type: "knowledge"},
+		{Text: "Öffne", Service: "carControl", Intent: "open_window", Type: "simple"},
+		{Text: "Spiele Eason", Service: "musicX", Intent: "play"},
+		{Text: "", Service: "chat"},
 	}
 	plan := BuildPlan(p, rows, "de", false)
 	if plan.Total != 6 || plan.CallCount != 2 || plan.Skipped != 4 {
@@ -919,7 +987,7 @@ func TestProtocolImportExportRestoreAndBehavior(t *testing.T) {
 	if effective.Source != SourceImported || effective.Hash != imported.Hash {
 		t.Fatalf("effective = source %q hash %q, want imported %q", effective.Source, effective.Hash, imported.Hash)
 	}
-	rows := []RowInput{{Messages: "用户：导航去上海", Service: "demo", Intent: "go", Type: "simple"}}
+	rows := []RowInput{{Text: "导航去上海", Service: "demo", Intent: "go", Type: "simple"}}
 	plan := BuildPlan(effective, rows, "de", false)
 	if plan.Rows[0].Action != ActionCall {
 		t.Fatalf("imported intent action = %s, want call", plan.Rows[0].Action)
@@ -1062,7 +1130,7 @@ func TestProtocolChangeInvalidatesCacheKey(t *testing.T) {
 	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
 	dir := t.TempDir()
 	cache, _ := OpenCache(dir)
-	rows := []RowInput{{Messages: "用户：Navigiere nach Shanghai", Service: "demo", Intent: "go", Type: "simple"}}
+	rows := []RowInput{{Text: "Navigiere nach Shanghai", Service: "demo", Intent: "go", Type: "simple"}}
 	r1 := Run(context.Background(), pA, rows, RunOptions{Client: client, Cache: cache})
 	if r1[0].Status != StatusOK || r1[0].UsedCache || f.calls.Load() != 1 {
 		t.Fatalf("first run = %+v calls=%d", r1[0], f.calls.Load())
@@ -1076,7 +1144,7 @@ func TestProtocolChangeInvalidatesCacheKey(t *testing.T) {
 
 func TestPlanAllNoSQMultiTypeSkipsWithoutModel(t *testing.T) {
 	p := testProtocol()
-	rows := []RowInput{{Messages: "用户：Spiele Eason", Service: "musicX", Intent: "all_no_sq"}}
+	rows := []RowInput{{Text: "Spiele Eason", Service: "musicX", Intent: "all_no_sq"}}
 	plan := BuildPlan(p, rows, "de", false)
 	if plan.CallCount != 0 || plan.Skipped != 1 {
 		t.Fatalf("plan = calls %d skipped %d", plan.CallCount, plan.Skipped)

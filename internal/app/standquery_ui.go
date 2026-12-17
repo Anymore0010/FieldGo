@@ -69,8 +69,11 @@ type standQueryState struct {
 	protocolPath *ui.Signal[string]
 	lang         *ui.Signal[string]
 	ignoreEntity *ui.Signal[bool]
+	contextTexts []string
 
-	msgCol    *ui.Signal[string]
+	uidCol    *ui.Signal[string]
+	textCol   *ui.Signal[string]
+	sysCol    *ui.Signal[string]
 	svcCol    *ui.Signal[string]
 	intentCol *ui.Signal[string]
 	typeCol   *ui.Signal[string]
@@ -115,7 +118,9 @@ func newStandQueryState() *standQueryState {
 		protocolPath:  ui.NewSignal(""),
 		lang:          ui.NewSignal(def.Language),
 		ignoreEntity:  ui.NewSignal(false),
-		msgCol:        ui.NewSignal(""),
+		uidCol:        ui.NewSignal(""),
+		textCol:       ui.NewSignal(""),
+		sysCol:        ui.NewSignal(""),
 		svcCol:        ui.NewSignal(""),
 		intentCol:     ui.NewSignal(""),
 		typeCol:       ui.NewSignal(""),
@@ -154,7 +159,9 @@ func (sq *standQueryState) gatherConfig() standquery.Config {
 	cfg.ProtocolPath = sq.protocolPath.Peek()
 	cfg.Language = sq.lang.Peek()
 	cfg.IgnoreEntity = sq.ignoreEntity.Peek()
-	cfg.MessagesColumn = sq.msgCol.Peek()
+	cfg.UIDColumn = sq.uidCol.Peek()
+	cfg.TextColumn = sq.textCol.Peek()
+	cfg.SystemColumn = sq.sysCol.Peek()
 	cfg.ServiceColumn = sq.svcCol.Peek()
 	cfg.IntentColumn = sq.intentCol.Peek()
 	cfg.TypeColumn = sq.typeCol.Peek()
@@ -172,7 +179,9 @@ func (sq *standQueryState) applyConfig(cfg standquery.Config) {
 	sq.protocolPath.Set(cfg.ProtocolPath)
 	sq.lang.Set(NormalizeLangOrDe(cfg.Language))
 	sq.ignoreEntity.Set(cfg.IgnoreEntity)
-	sq.msgCol.Set(cfg.MessagesColumn)
+	sq.uidCol.Set(cfg.UIDColumn)
+	sq.textCol.Set(cfg.TextColumn)
+	sq.sysCol.Set(cfg.SystemColumn)
 	sq.svcCol.Set(cfg.ServiceColumn)
 	sq.intentCol.Set(cfg.IntentColumn)
 	sq.typeCol.Set(cfg.TypeColumn)
@@ -389,10 +398,45 @@ func (a *App) sqApplyTable(t *converter.Table) {
 	sq.resultData = nil
 	sq.progress.Set(sqProgress{})
 	a.sqAutoMatchColumns(t)
+	a.sqRefreshContexts()
 	sq.confirmOpen.Set(false)
 	if a.c != nil {
 		a.sqSaveConfigQuiet()
 	}
+}
+
+// sqRefreshContexts precomputes each row's cumulative uid/text context for the
+// result preview (and lets a mapping change show the right context).
+func (a *App) sqRefreshContexts() {
+	sq := a.sq
+	t := sq.table.Peek()
+	if t == nil || len(t.Rows) == 0 {
+		sq.contextTexts = nil
+		return
+	}
+	textIdx := t.Column(sq.textCol.Peek())
+	if textIdx < 0 {
+		sq.contextTexts = nil
+		return
+	}
+	uidIdx := t.Column(sq.uidCol.Peek())
+	sysIdx := t.Column(sq.sysCol.Peek())
+	rows := make([]standquery.RowInput, len(t.Rows))
+	for i, row := range t.Rows {
+		rows[i] = standquery.RowInput{
+			UID:    cellAt(row, uidIdx),
+			Text:   cellAt(row, textIdx),
+			System: cellAt(row, sysIdx),
+		}
+	}
+	contexts := standquery.BuildContexts(rows)
+	texts := make([]string, len(contexts))
+	for i, ctx := range contexts {
+		if ctx.Err == "" {
+			texts[i] = standquery.RenderMessages(ctx.Turns)
+		}
+	}
+	sq.contextTexts = texts
 }
 
 func normalizeColumnName(s string) string {
@@ -430,10 +474,12 @@ func (a *App) sqAutoMatchColumns(t *converter.Table) {
 		}
 		sig.Set(matched)
 	}
-	assign(sq.msgCol, "messages", "message", "对话", "会话", "消息")
-	assign(sq.svcCol, "service", "服务")
-	assign(sq.intentCol, "intent", "意图")
-	assign(sq.typeCol, "type", "类型")
+	assign(sq.uidCol, "uid", "user_id", "userid", "会话id", "会话编号")
+	assign(sq.textCol, "text", "text对比环境", "text_1对比环境", "用户文本", "用户话语", "文本")
+	assign(sq.sysCol, "system", "系统", "系统回复", "车机回复")
+	assign(sq.svcCol, "service", "service标注", "服务")
+	assign(sq.intentCol, "intent", "intent标注", "意图")
+	assign(sq.typeCol, "type", "type标签", "类型")
 	assign(sq.langCol, "lang", "language", "语种", "语言")
 }
 
@@ -511,10 +557,10 @@ func (a *App) loadSQPaths(paths []string) {
 	})
 }
 
-func (a *App) sqColumnIndexes() (msg, svc, intent, typ, lang int, err error) {
+func (a *App) sqColumnIndexes() (uid, text, sys, svc, intent, typ, lang int, err error) {
 	t := a.sq.table.Peek()
 	if t == nil || len(t.Fields) == 0 {
-		return 0, 0, 0, 0, 0, fmt.Errorf("请先打开输入表")
+		return 0, 0, 0, 0, 0, 0, 0, fmt.Errorf("请先打开输入表")
 	}
 	col := func(name string, required bool, label string) (int, error) {
 		if name == "" {
@@ -532,7 +578,13 @@ func (a *App) sqColumnIndexes() (msg, svc, intent, typ, lang int, err error) {
 		}
 		return idx, nil
 	}
-	if msg, err = col(a.sq.msgCol.Peek(), true, "messages"); err != nil {
+	if uid, err = col(a.sq.uidCol.Peek(), false, "uid"); err != nil {
+		return
+	}
+	if text, err = col(a.sq.textCol.Peek(), true, "text"); err != nil {
+		return
+	}
+	if sys, err = col(a.sq.sysCol.Peek(), false, "system"); err != nil {
 		return
 	}
 	if svc, err = col(a.sq.svcCol.Peek(), true, "service"); err != nil {
@@ -559,18 +611,20 @@ func cellAt(row []string, idx int) string {
 
 func (a *App) sqBuildRows() ([]standquery.RowInput, error) {
 	t := a.sq.table.Peek()
-	msg, svc, intent, typ, lang, err := a.sqColumnIndexes()
+	uid, text, sys, svc, intent, typ, lang, err := a.sqColumnIndexes()
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]standquery.RowInput, len(t.Rows))
 	for i, row := range t.Rows {
 		rows[i] = standquery.RowInput{
-			Messages: cellAt(row, msg),
-			Service:  cellAt(row, svc),
-			Intent:   cellAt(row, intent),
-			Type:     cellAt(row, typ),
-			Lang:     cellAt(row, lang),
+			UID:     cellAt(row, uid),
+			Text:    cellAt(row, text),
+			System:  cellAt(row, sys),
+			Service: cellAt(row, svc),
+			Intent:  cellAt(row, intent),
+			Type:    cellAt(row, typ),
+			Lang:    cellAt(row, lang),
 		}
 	}
 	return rows, nil
@@ -603,6 +657,7 @@ func (a *App) sqRequestStart(clearCache bool) {
 		a.toastError(err.Error())
 		return
 	}
+	a.sqRefreshContexts()
 	plan := standquery.BuildPlan(sq.protocol, rows, cfg.Language, cfg.IgnoreEntity)
 	calls := 0
 	hits := 0
@@ -618,7 +673,7 @@ func (a *App) sqRequestStart(clearCache bool) {
 		if rowLang == "" {
 			rowLang = cfg.Language
 		}
-		key := standquery.CacheKey(strings.TrimSpace(rows[i].Messages), strings.TrimSpace(rows[i].Service), strings.TrimSpace(rows[i].Intent), rp.Type, standquery.NormalizeLang(rowLang), sq.protocol.Hash, cfg.Model, cfg.IgnoreEntity)
+		key := standquery.CacheKey(rp.Context, strings.TrimSpace(rows[i].Service), strings.TrimSpace(rows[i].Intent), rp.Type, standquery.NormalizeLang(rowLang), sq.protocol.Hash, cfg.Model, cfg.IgnoreEntity)
 		if cache != nil {
 			if _, ok := cache.Get(key); ok {
 				hits++
@@ -953,6 +1008,7 @@ func (a *App) sqSaveSettings() {
 }
 
 func (a *App) sqOnMappingChanged() {
+	a.sqRefreshContexts()
 	a.sqSaveConfigQuiet()
 }
 
@@ -1000,7 +1056,7 @@ func (a *App) standQueryView() {
 				ui.Column().Style(s.Padding(8, 12, 10, 12), s.Gap(6)).Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 						ui.Text("列映射").Style(s.FontSize(11.5), s.FontWeight(s.Semibold))
-						ui.Text("messages / service / intent 必填；type、lang 可选（lang 留空用全局默认）").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+						ui.Text("同一 uid 的多行按顺序拼接 text 作为多轮上下文（uid 留空则每行独立单轮）；text / service / intent 必填；system、type、lang 可选").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 					})
 					var opts []string
 					opts = append(opts, "")
@@ -1022,31 +1078,38 @@ func (a *App) standQueryView() {
 						if !found {
 							list = append(list, cur)
 						}
-						ui.SelectNamed(sig, list, func(v string) string {
-							if v == "" {
-								if required {
-									return "（请选择）"
+						ui.Column().Style(s.Gap(2)).Children(func() {
+							ui.Text(label).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+							ui.SelectNamed(sig, list, func(v string) string {
+								if v == "" {
+									if required {
+										return "（请选择）"
+									}
+									return "（未映射）"
 								}
-								return "（未映射）"
-							}
-							return v
-						}).Label(label).Style(inputStyle, s.Width(156), s.MinWidth(0)).OnChange(a.sqOnMappingChanged)
+								return v
+							}).Label(label).Style(inputStyle, s.Width(150), s.MinWidth(0)).OnChange(a.sqOnMappingChanged)
+						})
 					}
-					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
-						colSelect("messages 列（必填）", sq.msgCol, true)
+					ui.Row().Style(s.Gap(10), s.Align(s.End), s.Wrap(true)).Children(func() {
+						colSelect("uid 列（拼接上下文）", sq.uidCol, false)
+						colSelect("text 列（必填）", sq.textCol, true)
+						colSelect("system 列（可选）", sq.sysCol, false)
 						colSelect("service 列（必填）", sq.svcCol, true)
 						colSelect("intent 列（必填）", sq.intentCol, true)
 						colSelect("type 列（可选）", sq.typeCol, false)
 						colSelect("lang 列（可选）", sq.langCol, false)
-						ui.Text("默认语言").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-						ui.SelectNamed(sq.lang, []string{"de", "da"}, func(v string) string {
-							if v == "da" {
-								return "丹麦语 (da)"
-							}
-							return "德语 (de)"
-						}).Label("默认语言").Style(inputStyle, s.Width(104)).OnChange(a.sqOnMappingChanged)
-						ui.Checkbox(sq.ignoreEntity, "允许槽值不在原文（忽略实体检查）").Style(s.FontSize(10.5)).OnChange(a.sqOnMappingChanged)
+						ui.Column().Style(s.Gap(2)).Children(func() {
+							ui.Text("默认语言").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
+							ui.SelectNamed(sq.lang, []string{"de", "da"}, func(v string) string {
+								if v == "da" {
+									return "丹麦语 (da)"
+								}
+								return "德语 (de)"
+							}).Label("默认语言").Style(inputStyle, s.Width(104)).OnChange(a.sqOnMappingChanged)
+						})
 					})
+					ui.Checkbox(sq.ignoreEntity, "允许槽值不在原文（忽略实体检查）").Style(s.FontSize(10.5)).OnChange(a.sqOnMappingChanged)
 				})
 			})
 		})
@@ -1056,7 +1119,7 @@ func (a *App) standQueryView() {
 			ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Surface), s.Radius(11)).Children(func() {
 				ui.Column().Style(s.Gap(10), s.Align(s.Center), s.MaxWidth(420)).Children(func() {
 					ui.Text("从一张表格开始").Style(s.FontSize(17), s.FontWeight(s.Semibold))
-					ui.Text("打开含 messages、service、intent（可选 type、lang）列的 Excel / CSV / JSONL 表，逐行生成 stand_query 并做确定性校验。").Style(hintStyle, s.TextAlign(s.Center))
+					ui.Text("打开含 uid、text、service、intent（可选 system、type、lang）列的 Excel / CSV / JSONL 表，按 uid 拼接 text 上下文，逐行生成 stand_query 并做确定性校验。").Style(hintStyle, s.TextAlign(s.Center))
 					ui.PrimaryButton("打开输入表").Style(s.Height(34), s.Padding(6, 16)).Disabled(a.busy).OnClick(a.sqChooseImport)
 				})
 			})
@@ -1127,19 +1190,13 @@ func (a *App) sqResultTable() {
 		})
 		return
 	}
-	t := sq.table.Peek()
-	msgCol := sq.msgCol.Get()
-	msgIdx := -1
-	if t != nil {
-		msgIdx = t.Column(msgCol)
-	}
 	items := make([]int, len(results))
 	for i := range items {
 		items[i] = i
 	}
 	cols := []ui.TableColumn{
 		{Title: "#", Width: 44, RowHeader: true, Fixed: true, Frozen: true},
-		{Title: "输入 messages", ID: "messages", Width: 230, MinWidth: 120},
+		{Title: "输入上下文", ID: "context", Width: 230, MinWidth: 120},
 		{Title: "stand_query", ID: "stand_query", Width: 300, MinWidth: 160},
 		{Title: "type", ID: "type", Width: 92, MinWidth: 70},
 		{Title: "status", ID: "status", Width: 88, MinWidth: 72},
@@ -1152,8 +1209,8 @@ func (a *App) sqResultTable() {
 			ui.Text(strconv.Itoa(i+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
 		case 1:
 			v := ""
-			if t != nil && msgIdx >= 0 && i < len(t.Rows) {
-				v = cellAt(t.Rows[i], msgIdx)
+			if i < len(sq.contextTexts) {
+				v = sq.contextTexts[i]
 			}
 			v = strings.ReplaceAll(v, "\n", " / ")
 			if strings.TrimSpace(v) == "" {
@@ -1293,7 +1350,7 @@ func (a *App) standQueryDialogs() {
 					})
 				}
 				row("总行数", fmt.Sprintf("%d 行", info.Total))
-				row("跳过 / 不调用模型", fmt.Sprintf("%d 行（stand_query=false、weather 页面固定话术、预校验失败）", info.Skipped))
+				row("跳过 / 不调用模型", fmt.Sprintf("%d 行（stand_query=false、协议固定话术或预校验失败）", info.Skipped))
 				row("缓存命中", fmt.Sprintf("%d 行", info.CacheHits))
 				row("预计调用模型次数", fmt.Sprintf("%d 次（不含修复重试）", info.Calls))
 				row("模型", info.Model)

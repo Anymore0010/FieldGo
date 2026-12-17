@@ -149,10 +149,10 @@ func TestStandQueryGenerateCacheExport(t *testing.T) {
 	defer srv.Close()
 
 	src := filepath.Join(dir, "input.csv")
-	csv := "messages,service,intent,type,lang\n" +
-		`"用户：Wie spät ist es?",chat,,,` + "\n" +
-		`"用户：öffne Wetter",weather,open_weather,simple,de` + "\n" +
-		`"用户：Öffne das Fenster",carControl,open_window,simple,de` + "\n"
+	csv := "uid,text,service,intent,type,lang\n" +
+		`u1,Wie spät ist es?,chat,,,` + "\n" +
+		`u2,öffne Wetter,weather,open_weather,simple,de` + "\n" +
+		`u3,Öffne das Fenster,carControl,open_window,simple,de` + "\n"
 	if err := os.WriteFile(src, []byte(csv), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -173,11 +173,11 @@ func TestStandQueryGenerateCacheExport(t *testing.T) {
 	a.sq.timeout.Set("5")
 	a.sqApplyTable(tbl)
 	tt.Frame()
-	if a.sq.msgCol.Peek() != "messages" || a.sq.svcCol.Peek() != "service" || a.sq.intentCol.Peek() != "intent" || a.sq.typeCol.Peek() != "type" || a.sq.langCol.Peek() != "lang" {
-		t.Fatalf("auto mapping = msg %q svc %q intent %q type %q lang %q", a.sq.msgCol.Peek(), a.sq.svcCol.Peek(), a.sq.intentCol.Peek(), a.sq.typeCol.Peek(), a.sq.langCol.Peek())
+	if a.sq.uidCol.Peek() != "uid" || a.sq.textCol.Peek() != "text" || a.sq.svcCol.Peek() != "service" || a.sq.intentCol.Peek() != "intent" || a.sq.typeCol.Peek() != "type" || a.sq.langCol.Peek() != "lang" {
+		t.Fatalf("auto mapping = uid %q text %q svc %q intent %q type %q lang %q", a.sq.uidCol.Peek(), a.sq.textCol.Peek(), a.sq.svcCol.Peek(), a.sq.intentCol.Peek(), a.sq.typeCol.Peek(), a.sq.langCol.Peek())
 	}
-	if !tt.HasText("列映射") || !tt.HasText("开始生成") {
-		t.Fatalf("page after import missing controls: %v", tt.Texts())
+	if !tt.HasText("列映射") || !tt.HasText("开始生成") || !tt.HasText("uid 列（拼接上下文）") || !tt.HasText("text 列（必填）") {
+		t.Fatalf("page after import missing controls/labels: %v", tt.Texts())
 	}
 
 	// Request starts with a confirmation dialog showing the estimate.
@@ -218,7 +218,7 @@ func TestStandQueryGenerateCacheExport(t *testing.T) {
 		t.Fatalf("result preview still shows pending rows: %v", tt.Texts())
 	}
 
-	// Export appends the four columns.
+	// Export keeps existing type in place and appends the missing result columns.
 	out := filepath.Join(dir, "out.xlsx")
 	if err := a.sqExportTo(out); err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestStandQueryGenerateCacheExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantHeaders := []string{"messages", "service", "intent", "type", "lang", "stand_query", "type (2)", "status", "issues"}
+	wantHeaders := []string{"uid", "text", "service", "intent", "type", "lang", "stand_query", "status", "issues"}
 	if len(exported.Fields) != len(wantHeaders) {
 		t.Fatalf("exported headers = %v", exported.Fields)
 	}
@@ -236,7 +236,7 @@ func TestStandQueryGenerateCacheExport(t *testing.T) {
 			t.Fatalf("header %d = %q, want %q", i, exported.Fields[i].Name, w)
 		}
 	}
-	if len(exported.Rows) != 3 || exported.Rows[2][5] != "打开车窗" || exported.Rows[1][5] != "打开天气" || exported.Rows[0][7] != "skipped" {
+	if len(exported.Rows) != 3 || exported.Rows[2][6] != "打开车窗" || exported.Rows[1][6] != "打开天气" || exported.Rows[0][7] != "skipped" {
 		t.Fatalf("exported rows = %v", exported.Rows)
 	}
 
@@ -298,7 +298,7 @@ func TestStandQueryCancelStopsUI(t *testing.T) {
 		srv.Close()
 	}()
 	src := filepath.Join(dir, "in.csv")
-	_ = os.WriteFile(src, []byte("messages,service,intent,type\n用户：Öffne,carControl,open_window,simple\n"), 0o644)
+	_ = os.WriteFile(src, []byte("uid,text,service,intent,type\nu1,Öffne,carControl,open_window,simple\n"), 0o644)
 	tbl, err := converter.Load(src)
 	if err != nil {
 		t.Fatal(err)
@@ -350,8 +350,8 @@ func TestStandQueryManualColumnMapping(t *testing.T) {
 	a.setTool(store.StandQueryTool)
 	tt.Frame()
 	src := filepath.Join(dir, "mapped.csv")
-	content := "对话,服务,意图,类型,语种\n" +
-		`"用户：Hallo",musicX,play,simple,de` + "\n"
+	content := "编号,话语,服务,意图,类型,语种\n" +
+		`u1,Hallo,musicX,play,simple,de` + "\n"
 	if err := os.WriteFile(src, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -361,11 +361,9 @@ func TestStandQueryManualColumnMapping(t *testing.T) {
 	}
 	a.sqApplyTable(tbl)
 	tt.Frame()
-	// Auto-match does not know the Chinese aliases 对话/服务/意图, so the user maps them manually.
-	if a.sq.msgCol.Peek() != "" || a.sq.svcCol.Peek() != "" || a.sq.intentCol.Peek() != "" {
-		// Some aliases may auto-match (对话 is an alias); set explicit values regardless.
-	}
-	a.sq.msgCol.Set("对话")
+	// Auto-match knows the standard Chinese aliases; otherwise the user maps them manually.
+	a.sq.uidCol.Set("编号")
+	a.sq.textCol.Set("话语")
 	a.sq.svcCol.Set("服务")
 	a.sq.intentCol.Set("意图")
 	a.sq.typeCol.Set("类型")
@@ -374,20 +372,12 @@ func TestStandQueryManualColumnMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Messages != "用户：Hallo" || rows[0].Service != "musicX" || rows[0].Intent != "play" || rows[0].Type != "simple" || rows[0].Lang != "de" {
+	if len(rows) != 1 || rows[0].UID != "u1" || rows[0].Text != "Hallo" || rows[0].Service != "musicX" || rows[0].Intent != "play" || rows[0].Type != "simple" || rows[0].Lang != "de" {
 		t.Fatalf("mapped rows = %+v", rows)
 	}
-	a.sq.msgCol.Set("")
+	a.sq.textCol.Set("")
 	if _, err := a.sqBuildRows(); err == nil {
-		t.Fatal("missing required messages mapping should fail")
-	}
-	cfg, err := standquery.LoadConfig(filepath.Join(dir, "tools", store.StandQueryTool))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.MessagesColumn != "对话" && cfg.MessagesColumn != "" {
-		// sqApplyTable saves auto-match; explicit signals are saved when settings/start run.
-		t.Logf("saved mapping = %q", cfg.MessagesColumn)
+		t.Fatal("missing required text mapping should fail")
 	}
 }
 
@@ -483,7 +473,7 @@ func TestStandQueryProtocolImportExportRestore(t *testing.T) {
 		t.Fatalf("external path should be cleared after import: %q", a.sq.protocolPath.Peek())
 	}
 	// Imported protocol behavior drives planning: stand_query=false -> skipped.
-	plan := standquery.BuildPlan(a.sq.protocol, []standquery.RowInput{{Messages: "用户：去上海", Service: "demo", Intent: "go", Type: "simple"}}, "de", false)
+	plan := standquery.BuildPlan(a.sq.protocol, []standquery.RowInput{{Text: "去上海", Service: "demo", Intent: "go", Type: "simple"}}, "de", false)
 	if plan.Rows[0].Action != standquery.ActionSkip {
 		t.Fatalf("imported behavior not active: %+v", plan.Rows[0])
 	}
@@ -544,7 +534,7 @@ func TestStandQueryPreviewClearsOnNewTable(t *testing.T) {
 	tt.Frame()
 	a.setTool(store.StandQueryTool)
 	tt.Frame()
-	oldTable, err := converter.Load(writeTempCSV(t, dir, "old.csv", "messages,service,intent\n用户：Öffne,carControl,open_window\n"))
+	oldTable, err := converter.Load(writeTempCSV(t, dir, "old.csv", "uid,text,service,intent\nu1,Öffne,carControl,open_window\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +545,7 @@ func TestStandQueryPreviewClearsOnNewTable(t *testing.T) {
 	if !tt.HasText("旧结果文本") {
 		t.Fatalf("old preview not rendered: %v", tt.Texts())
 	}
-	newTable, err := converter.Load(writeTempCSV(t, dir, "new.csv", "messages,service,intent\n用户：Hallo,chat,\n"))
+	newTable, err := converter.Load(writeTempCSV(t, dir, "new.csv", "uid,text,service,intent\nu2,Hallo,chat,\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,6 +556,36 @@ func TestStandQueryPreviewClearsOnNewTable(t *testing.T) {
 	}
 	if tt.HasText("尚未生成") == false {
 		t.Fatalf("new table should show empty result state: %v", tt.Texts())
+	}
+}
+
+func TestActiveToolRestoredOnReopen(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	if a.tool.Peek() != store.StandQueryTool {
+		t.Fatalf("active tool = %q", a.tool.Peek())
+	}
+	// A fresh App reads the saved tool from app.json and opens the stand_query page.
+	a2 := New()
+	if a2.tool.Peek() != store.StandQueryTool {
+		t.Fatalf("restored tool = %q, want %q", a2.tool.Peek(), store.StandQueryTool)
+	}
+	tt2 := ui.NewTester(a2.View, 1400, 900)
+	tt2.Frame()
+	waitFor(t, tt2, func() bool { return a2.sq.inited && !a2.busy.Peek() })
+	if !tt2.HasText("stand_query 生成") || !tt2.HasText("从一张表格开始") {
+		t.Fatalf("restored page texts missing: %v", tt2.Texts())
+	}
+	// Switching back to table-convert also persists.
+	a2.setTool(store.ConvertTool)
+	a3 := New()
+	if a3.tool.Peek() != store.ConvertTool {
+		t.Fatalf("tool after switching back = %q", a3.tool.Peek())
 	}
 }
 

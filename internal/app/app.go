@@ -118,6 +118,10 @@ func New() *App {
 	// anything reads them.
 	_ = store.Migrate()
 	st := loadSettings()
+	initialTool := store.ConvertTool
+	if st.Tool == store.StandQueryTool || st.Tool == store.ConvertTool {
+		initialTool = st.Tool
+	}
 	a := &App{
 		table:           ui.NewSignal[*converter.Table](nil),
 		rules:           ui.NewSignalFunc([]*RuleModel{}, nil),
@@ -139,7 +143,6 @@ func New() *App {
 		draggingThumb:   ui.NewSignal(false),
 		maximized:       ui.NewSignal(false),
 		settingsPage:    ui.NewSignal(0),
-		tool:            ui.NewSignal(store.ConvertTool),
 		ruleNameOpen:    ui.NewSignal(false),
 		ruleNameValue:   ui.NewSignal(""),
 		columnNameOpen:  ui.NewSignal(false),
@@ -155,6 +158,7 @@ func New() *App {
 		zoomPress:       ui.NewSignal(false),
 		appearance:      ui.NewSignal(appearanceIndex(st.Appearance)),
 		tab:             ui.NewSignal(1),
+		tool:            ui.NewSignal(initialTool),
 		sq:              newStandQueryState(),
 	}
 	return a
@@ -288,12 +292,23 @@ func (a *App) activeTable() *converter.Table {
 	return a.table.Get()
 }
 
-// setTool switches the active tool and initializes the stand_query page.
+// setTool switches the active tool, initializes the stand_query page and
+// remembers the choice for the next launch.
 func (a *App) setTool(id string) {
+	if id != store.StandQueryTool && id != store.ConvertTool {
+		return
+	}
+	if a.tool.Peek() == id {
+		if id == store.StandQueryTool {
+			a.ensureStandQuery()
+		}
+		return
+	}
 	a.tool.Set(id)
 	if id == store.StandQueryTool {
 		a.ensureStandQuery()
 	}
+	_ = saveSettings(a.zoomPercent.Peek(), appearanceName(a.appearance.Peek()), id)
 }
 
 // hasSourceFile reports whether there is a real file behind the current table.
@@ -412,12 +427,11 @@ func (a *App) rulesCompatibleFor(fields []converter.Field) bool {
 	return len(a.savedRules) > 0 && rulesCompatible(fields, a.savedRules)
 }
 
-// loadPaths must run with busy already true.
+// loadPaths loads tables for the table-convert tool and must run with busy
+// already true. Callers from the stand_query tool route to loadSQPaths before
+// reaching here; restoring the hidden table-convert session does not depend on
+// which tool is active.
 func (a *App) loadPaths(paths []string, tab int, restoreMerge string) {
-	if a.tool.Peek() == store.StandQueryTool {
-		a.loadSQPaths(paths)
-		return
-	}
 	tables := make([]*converter.Table, 0, len(paths))
 	for _, path := range paths {
 		t, err := converter.Load(path)
@@ -617,7 +631,7 @@ func (a *App) saveSettingsNow() {
 		a.settingsTimer = nil
 	}
 	a.settingsMu.Unlock()
-	if err := saveSettings(a.zoomPercent.Peek(), appearanceName(a.appearance.Peek())); err == nil {
+	if err := saveSettings(a.zoomPercent.Peek(), appearanceName(a.appearance.Peek()), a.tool.Peek()); err == nil {
 		a.settingsDirty = false
 	}
 }

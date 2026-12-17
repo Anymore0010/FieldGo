@@ -24,7 +24,9 @@ type Config struct {
 	ProtocolPath   string `json:"protocol_path,omitempty"`
 	Language       string `json:"language"`
 	IgnoreEntity   bool   `json:"ignore_entity,omitempty"`
-	MessagesColumn string `json:"messages_column,omitempty"`
+	UIDColumn      string `json:"uid_column,omitempty"`
+	TextColumn     string `json:"text_column,omitempty"`
+	SystemColumn   string `json:"system_column,omitempty"`
 	ServiceColumn  string `json:"service_column,omitempty"`
 	IntentColumn   string `json:"intent_column,omitempty"`
 	TypeColumn     string `json:"type_column,omitempty"`
@@ -69,6 +71,13 @@ func (c *Config) Normalize() {
 		c.TimeoutSeconds = 600
 	}
 	c.ProtocolPath = strings.TrimSpace(c.ProtocolPath)
+	c.UIDColumn = strings.TrimSpace(c.UIDColumn)
+	c.TextColumn = strings.TrimSpace(c.TextColumn)
+	c.SystemColumn = strings.TrimSpace(c.SystemColumn)
+	c.ServiceColumn = strings.TrimSpace(c.ServiceColumn)
+	c.IntentColumn = strings.TrimSpace(c.IntentColumn)
+	c.TypeColumn = strings.TrimSpace(c.TypeColumn)
+	c.LangColumn = strings.TrimSpace(c.LangColumn)
 	c.Language = NormalizeLang(c.Language)
 }
 
