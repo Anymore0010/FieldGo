@@ -1267,6 +1267,189 @@ func TestPlanAllNoSQMultiTypeSkipsWithoutModel(t *testing.T) {
 	}
 }
 
+func TestResolveLangCustomParamsAndValueMap(t *testing.T) {
+	custom := map[string]string{
+		"de_DE":       "de-DE",
+		"custom_raw":  "ja-JP",
+		"custom_lang": "德语",
+		"foo":         "en_us",
+	}
+	cases := []struct {
+		raw  string
+		mapv map[string]string
+		want string
+	}{
+		{"&language=de_DE&accent=mandarin", nil, "de-DE"},
+		{"&language=en_us", nil, "en-US"},
+		{"&accent=mandarin&language=fr_FR", nil, "fr-FR"},
+		{"&attachparams.iat_params.language=da_DK", nil, "da-DK"},
+		{"&language=de_DE&attachparams.iat_params.language=ja_JP", nil, "ja-JP"},
+		{"de", nil, "de-DE"},
+		{"de-DE", nil, "de-DE"},
+		{"de_DE", nil, "de-DE"},
+		{"德语", nil, "de-DE"},
+		{"German", nil, "de-DE"},
+		{"中文", nil, "zh-CN"},
+		// User value map on the raw cell value (overrides built-in lookup).
+		{"de", custom, "de-DE"},
+		{"custom_raw", custom, "ja-JP"},
+		{"custom_lang", custom, "de-DE"},
+		// User value map on the language parsed from custom params.
+		{"&language=foo&accent=mandarin", custom, "en-US"},
+		{"&language=custom_lang", custom, "de-DE"},
+		{"&language=de_DE&accent=mandarin", custom, "de-DE"},
+	}
+	for _, tc := range cases {
+		got, ok := ResolveLang(tc.raw, tc.mapv)
+		if !ok || got != tc.want {
+			t.Errorf("ResolveLang(%q) = %q, %v; want %q, true", tc.raw, got, ok, tc.want)
+		}
+	}
+	if got, ok := ResolveLang("&language=xx_XX", nil); ok || got != "" {
+		t.Fatalf("unknown param language = %q, %v", got, ok)
+	}
+	if got, ok := ResolveLang("", custom); ok || got != "" {
+		t.Fatalf("empty cell = %q, %v", got, ok)
+	}
+
+	// BuildPlan normalizes a custom-params lang cell for model calls and validation.
+	p := testProtocol()
+	plan := BuildPlan(p, []RowInput{{
+		Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple",
+		Lang: "&language=en_us&accent=mandarin",
+	}}, DefaultLanguage, false)
+	if plan.Rows[0].Action != ActionCall || plan.Rows[0].Lang != "en-US" {
+		t.Fatalf("custom param plan = %+v", plan.Rows[0])
+	}
+	// The resolved lang reaches the model request and validation.
+	var gotLang string
+	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
+		for _, m := range req.Messages {
+			if m.Role == "system" {
+				gotLang = m.Content
+			}
+		}
+		return `{"type":"simple","stand_query":"打开车窗"}`, 200
+	})
+	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m"})
+	res := Run(context.Background(), p, []RowInput{{
+		Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple",
+		Lang: "&language=de_DE&accent=mandarin",
+	}}, RunOptions{Client: client})
+	if res[0].Status != StatusOK {
+		t.Fatalf("run with custom param lang = %+v", res[0])
+	}
+	if !strings.Contains(gotLang, "de-DE") {
+		t.Fatalf("system prompt lacks resolved lang de-DE: %s", gotLang)
+	}
+}
+
+func TestLangValueMapConfigAndTextParsing(t *testing.T) {
+	dir := t.TempDir()
+	// Version 1 config without lang_value_map still loads and upgrades on save.
+	old := `{"schema":"fieldgo/standquery-config@1","base_url":"https://example/v1","model":"m","language":"de"}`
+	if err := os.WriteFile(ConfigPath(dir), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Schema != ConfigSchema || cfg.LangValueMap != nil || cfg.TypeColumn != "" || cfg.Language != "de-DE" {
+		t.Fatalf("v1 load = %+v", cfg)
+	}
+	cfg.LangValueMap = map[string]string{" de_DE ": "德语", "foo": "en_us", "": "de", "bar": " "}
+	if err := SaveConfig(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Schema != ConfigSchema {
+		t.Fatalf("schema = %q", loaded.Schema)
+	}
+	if len(loaded.LangValueMap) != 2 || loaded.LangValueMap["de_DE"] != "de-DE" || loaded.LangValueMap["foo"] != "en-US" {
+		t.Fatalf("lang value map = %v", loaded.LangValueMap)
+	}
+
+	text := "\ufeff# comment\n\ncustom=日语\nfoo,fr_FR\nbar\tGerman\nbadline\n"
+	m := ParseValueMapText(text)
+	if len(m) != 3 || m["custom"] != "日语" || m["foo"] != "fr_FR" || m["bar"] != "German" {
+		t.Fatalf("parsed map = %v", m)
+	}
+	if ParseValueMapText("   \n# only comments\n") != nil {
+		t.Fatal("empty text should produce nil map")
+	}
+	round := ParseValueMapText(FormatValueMapText(map[string]string{"b": "de-DE", "a": "en-US"}))
+	if len(round) != 2 || round["a"] != "en-US" || round["b"] != "de-DE" {
+		t.Fatalf("roundtrip map = %v", round)
+	}
+}
+
+func TestRunNotifiesRowStartOnlyForModelRows(t *testing.T) {
+	p := testProtocol()
+	release := make(chan struct{})
+	started := make(chan int, 4)
+	completed := make(chan Result, 4)
+	f := newFakeLLM(t, func(call int, req chatRequest) (string, int) {
+		<-release
+		return `{"type":"simple","stand_query":"打开车窗"}`, 200
+	})
+	client := NewClient(ClientConfig{BaseURL: f.srv.URL, Model: "m", Timeout: 5 * time.Second})
+	rows := []RowInput{
+		{Text: "hi", Service: "chat", Intent: ""},                                                 // skipped
+		{Text: "Öffne das Fenster", Service: "carControl", Intent: "open_window", Type: "simple"}, // model call
+		{Text: "öffne Wetter", Service: "weather", Intent: "open_weather"},                        // fixed
+		{Text: "", Service: "chat", Intent: ""},                                                   // pre-validation error
+	}
+	done := make(chan []Result, 1)
+	go func() {
+		done <- Run(context.Background(), p, rows, RunOptions{
+			DefaultLang: "de",
+			Client:      client,
+			Concurrency: 2,
+			OnRowStart:  func(i int) { started <- i },
+			OnResult:    func(i int, res Result, done, total int) { completed <- res },
+		})
+	}()
+	var startedIdx []int
+	select {
+	case idx := <-started:
+		startedIdx = append(startedIdx, idx)
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnRowStart was not called for the in-flight row")
+	}
+	if startedIdx[0] != 1 {
+		t.Fatalf("OnRowStart index = %v, want only model row 1", startedIdx)
+	}
+	// While the model request is blocked, only non-model rows have completed.
+	<-time.After(50 * time.Millisecond)
+	select {
+	case res := <-completed:
+		if res.Status == StatusOK && res.StandQuery == "打开车窗" {
+			t.Fatalf("model row completed before the model replied: %+v", res)
+		}
+	default:
+	}
+	close(release)
+	select {
+	case results := <-done:
+		if results[1].Status != StatusOK || results[1].StandQuery != "打开车窗" {
+			t.Fatalf("model row result = %+v", results[1])
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not finish")
+	}
+	close(started)
+	for idx := range started {
+		startedIdx = append(startedIdx, idx)
+	}
+	if len(startedIdx) != 1 || startedIdx[0] != 1 {
+		t.Fatalf("OnRowStart fired for %v, want only [1]", startedIdx)
+	}
+}
+
 func TestProtocolHashIgnoresFormatting(t *testing.T) {
 	pretty := minimalProtocolBytes(true, []string{"导航到<poi>"})
 	var compact bytes.Buffer
