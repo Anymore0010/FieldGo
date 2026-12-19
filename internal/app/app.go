@@ -22,7 +22,7 @@ const (
 	// previewLimit bounds live conversion work. Export always converts every
 	// row; the preview only converts what it can show.
 	previewLimit = 100
-	appVersion   = "0.2.0"
+	appVersion   = "0.3.0"
 	// docsURL is the online usage guide embedded in the help menu and the
 	// about dialog.
 	docsURL = "https://yf2ljykclb.xfchat.iflytek.com/docx/doxrz5SawHwmJeNWHITylr8hI2P"
