@@ -74,7 +74,7 @@ func TestStandQueryToolSwitcherAndSettings(t *testing.T) {
 		t.Fatalf("open tool settings: %v", err)
 	}
 	tt.Frame()
-	for _, want := range []string{"LLM 与协议设置", "Base URL", "API Key", "协议文件路径", "并发数"} {
+	for _, want := range []string{"LLM 与协议设置", "Base URL", "API Key", "协议文件路径", "并发数", "lang 列值映射"} {
 		if !tt.HasText(want) {
 			t.Errorf("settings dialog lacks %q: %v", want, tt.Texts())
 		}
@@ -85,6 +85,7 @@ func TestStandQueryToolSwitcherAndSettings(t *testing.T) {
 	a.sq.concurrency.Set("8")
 	a.sq.timeout.Set("30")
 	a.sq.lang.Set("ja-JP")
+	a.sq.langMapText.Set("de_DE=de-DE\ncustom=德语")
 	if err := tt.Click("保存"); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
@@ -95,6 +96,9 @@ func TestStandQueryToolSwitcherAndSettings(t *testing.T) {
 	}
 	if cfg.BaseURL != "http://127.0.0.1:9999/v1" || cfg.Model != "test-model" || cfg.APIKey != "sk-local-test" || cfg.Concurrency != 8 || cfg.TimeoutSeconds != 30 || cfg.Language != "ja-JP" {
 		t.Fatalf("saved config = %+v", cfg)
+	}
+	if cfg.Schema != standquery.ConfigSchema || cfg.LangValueMap["de_DE"] != "de-DE" || cfg.LangValueMap["custom"] != "de-DE" {
+		t.Fatalf("saved lang value map = %+v schema=%q", cfg.LangValueMap, cfg.Schema)
 	}
 	// Repository itself must not contain the key (config is only in app data).
 	if _, err := os.Stat(filepath.Join(dir, "tools", store.StandQueryTool, "config.json")); err != nil {
@@ -174,8 +178,8 @@ func TestStandQueryGenerateCacheExport(t *testing.T) {
 	a.sq.timeout.Set("5")
 	a.sqApplyTable(tbl)
 	tt.Frame()
-	if a.sq.uidCol.Peek() != "uid" || a.sq.textCol.Peek() != "text" || a.sq.svcCol.Peek() != "service" || a.sq.intentCol.Peek() != "intent" || a.sq.typeCol.Peek() != "type" || a.sq.langCol.Peek() != "lang" {
-		t.Fatalf("auto mapping = uid %q text %q svc %q intent %q type %q lang %q", a.sq.uidCol.Peek(), a.sq.textCol.Peek(), a.sq.svcCol.Peek(), a.sq.intentCol.Peek(), a.sq.typeCol.Peek(), a.sq.langCol.Peek())
+	if a.sq.uidCol.Peek() != "uid" || a.sq.textCol.Peek() != "text" || a.sq.svcCol.Peek() != "service" || a.sq.intentCol.Peek() != "intent" || a.sq.typeCol.Peek() != "" || a.sq.langCol.Peek() != "lang" {
+		t.Fatalf("auto mapping = uid %q text %q svc %q intent %q type %q lang %q (type must stay unmapped)", a.sq.uidCol.Peek(), a.sq.textCol.Peek(), a.sq.svcCol.Peek(), a.sq.intentCol.Peek(), a.sq.typeCol.Peek(), a.sq.langCol.Peek())
 	}
 	if !tt.HasText("列映射") || !tt.HasText("开始生成") || !tt.HasText("uid 列（拼接上下文）") || !tt.HasText("text 列（必填）") {
 		t.Fatalf("page after import missing controls/labels: %v", tt.Texts())
@@ -378,7 +382,7 @@ func TestStandQueryManualColumnMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].UID != "u1" || rows[0].Text != "Hallo" || rows[0].Service != "musicX" || rows[0].Intent != "play" || rows[0].Type != "simple" || rows[0].Lang != "de" {
+	if len(rows) != 1 || rows[0].UID != "u1" || rows[0].Text != "Hallo" || rows[0].Service != "musicX" || rows[0].Intent != "play" || rows[0].Type != "simple" || rows[0].Lang != "de-DE" {
 		t.Fatalf("mapped rows = %+v", rows)
 	}
 	a.sq.textCol.Set("")
@@ -709,6 +713,17 @@ func TestStandQueryLivePreviewMappingAndTooltip(t *testing.T) {
 			t.Errorf("preview lacks %q", want)
 		}
 	}
+	// Result table column order: # | uid | text | 输入上下文 | lang | service | intent | type | stand_query | type（结果） | status | issues
+	wantCols := []string{"#", "uid", "text", "输入上下文", "lang", "service", "intent", "type", "stand_query", "type（结果）", "status", "issues"}
+	cols := sqPreviewColumns()
+	if len(cols) != len(wantCols) {
+		t.Fatalf("preview columns = %d, want %d", len(cols), len(wantCols))
+	}
+	for i, want := range wantCols {
+		if cols[i].Title != want {
+			t.Fatalf("preview column %d = %q, want %q", i, cols[i].Title, want)
+		}
+	}
 	for _, text := range tt.Texts() {
 		if strings.Contains(text, " / 系统") || strings.Contains(text, " / 用户") {
 			t.Fatalf("context was flattened with slash: %q", text)
@@ -795,7 +810,7 @@ func TestStandQueryIncrementalResultsKeepScroll(t *testing.T) {
 	}
 }
 
-func TestStandQueryIgnoreEntityCheckboxOnMappingRow(t *testing.T) {
+func TestStandQueryIgnoreEntitySettingOnly(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("FIELDGO_DATA_DIR", dir)
 	a := New()
@@ -809,24 +824,243 @@ func TestStandQueryIgnoreEntityCheckboxOnMappingRow(t *testing.T) {
 	}
 	a.sqApplyTable(tbl)
 	tt.Frame()
-	cb, ok := tt.Find("允许槽值不在原文（忽略实体检查）")
+	// The page mapping row no longer carries the ignore-entity checkbox.
+	if tt.HasText("允许槽值不在原文（忽略实体检查）") {
+		t.Fatalf("mapping row still shows the ignore-entity checkbox: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("允许槽值不在原文（忽略实体检查）"); ok {
+		t.Fatal("ignore-entity checkbox should be removed from the mapping row")
+	}
+	if a.sq.ignoreEntity.Peek() {
+		t.Fatal("ignore entity should default to false")
+	}
+	// The tool settings dialog keeps the default setting and saving it works.
+	if err := tt.Click("工具设置"); err != nil {
+		t.Fatalf("open settings: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("默认允许槽值不在原文（可被行级覆盖）") {
+		t.Fatalf("settings lacks ignore-entity checkbox: %v", tt.Texts())
+	}
+	if err := tt.Click("默认允许槽值不在原文（可被行级覆盖）"); err != nil {
+		t.Fatalf("toggle ignore-entity setting: %v", err)
+	}
+	tt.Frame()
+	if !a.sq.ignoreEntity.Peek() {
+		t.Fatal("clicking the settings checkbox did not toggle ignoreEntity")
+	}
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	tt.Frame()
+	cfg, err := standquery.LoadConfig(filepath.Join(dir, "tools", store.StandQueryTool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.IgnoreEntity {
+		t.Fatalf("saved config ignore_entity = false: %+v", cfg)
+	}
+	if !a.sq.gatherConfig().IgnoreEntity {
+		t.Fatal("gatherConfig should read the tool-setting ignoreEntity value")
+	}
+}
+
+func TestStandQueryLangValueMappingAndMappingRow(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	src := writeTempCSV(t, dir, "custom-lang.csv",
+		"text,service,intent,type,自定义参数\n"+
+			"Öffne das Fenster,carControl,open_window,simple,&language=de_DE&accent=mandarin\n"+
+			"Open the window,carControl,open_window,simple,&language=en_us\n"+
+			"Hallo,musicX,play,simple,&language=custom_lang\n"+
+			"Hallo,musicX,play,simple,my_raw\n")
+	tbl, err := converter.Load(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	// Auto-match never selects type; it stays unmapped for the user to pick.
+	if a.sq.typeCol.Peek() != "" {
+		t.Fatalf("auto-matched type column = %q, want empty", a.sq.typeCol.Peek())
+	}
+	if !tt.HasText("（未映射）") {
+		t.Fatalf("type select should show （未映射）: %v", tt.Texts())
+	}
+	// Mapping row order: lang comes before uid, and type remains selectable.
+	langLabel, ok := tt.Find("lang 列（可选）")
 	if !ok {
-		t.Fatalf("ignore-entity checkbox not found: %v", tt.Texts())
+		t.Fatalf("lang mapping label missing: %v", tt.Texts())
 	}
-	col, ok := tt.Find("text 列（必填）")
+	uidLabel, ok := tt.Find("uid 列（拼接上下文）")
 	if !ok {
-		t.Fatalf("text mapping label not found: %v", tt.Texts())
+		t.Fatalf("uid mapping label missing: %v", tt.Texts())
 	}
-	dy := cb.Center().Y - col.Center().Y
-	if dy < 0 {
-		dy = -dy
+	if langLabel.Center().X >= uidLabel.Center().X {
+		t.Fatalf("lang column should be left of uid: lang=%+v uid=%+v", langLabel, uidLabel)
 	}
-	if dy > 32 {
-		t.Fatalf("ignore-entity checkbox is not on the mapping row: dy=%.1f cb=%+v col=%+v", dy, cb, col)
+
+	// Map the custom params column to lang and set user-defined value pairs.
+	a.sq.textCol.Set("text")
+	a.sq.svcCol.Set("service")
+	a.sq.intentCol.Set("intent")
+	a.sq.langCol.Set("自定义参数")
+	a.sq.langMapText.Set("custom_lang=德语\nmy_raw=ja-JP")
+	tt.Frame()
+
+	rows, err := a.sqBuildRows()
+	if err != nil {
+		t.Fatal(err)
 	}
-	lang, ok := tt.Find("默认语言")
-	if ok && cb.Center().X < lang.Center().X {
-		t.Fatalf("ignore-entity checkbox should be at the end of the mapping row: cb=%+v lang=%+v", cb, lang)
+	wantLangs := []string{"de-DE", "en-US", "de-DE", "ja-JP"}
+	for i, want := range wantLangs {
+		if rows[i].Lang != want {
+			t.Fatalf("row %d lang = %q, want %q (rows=%+v)", i, rows[i].Lang, want, rows)
+		}
+	}
+	if len(a.sq.previewRows) != len(rows) {
+		t.Fatalf("preview rows = %d, want %d", len(a.sq.previewRows), len(rows))
+	}
+	for i, want := range wantLangs {
+		if a.sq.previewRows[i].Lang != want {
+			t.Fatalf("preview row %d lang = %q, want %q", i, a.sq.previewRows[i].Lang, want)
+		}
+	}
+	// The value map persists through settings save and reloads into the textarea.
+	if err := tt.Click("工具设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("lang 列值映射") {
+		t.Fatalf("settings lacks lang value map editor: %v", tt.Texts())
+	}
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	cfg, err := standquery.LoadConfig(filepath.Join(dir, "tools", store.StandQueryTool))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LangValueMap["custom_lang"] != "de-DE" || cfg.LangValueMap["my_raw"] != "ja-JP" {
+		t.Fatalf("persisted lang value map = %v", cfg.LangValueMap)
+	}
+	a2 := New()
+	tt2 := ui.NewTester(a2.View, 1400, 900)
+	tt2.Frame()
+	a2.setTool(store.StandQueryTool)
+	waitFor(t, tt2, func() bool { return a2.sq.inited && !a2.busy.Peek() })
+	if got := a2.sq.langMapText.Peek(); !strings.Contains(got, "custom_lang=de-DE") || !strings.Contains(got, "my_raw=ja-JP") {
+		t.Fatalf("restored lang map text = %q", got)
+	}
+}
+
+func TestStandQueryGeneratingStatus(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"type":"simple","stand_query":"打开车窗"}`}}},
+		})
+	}))
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		srv.Close()
+	}()
+	src := writeTempCSV(t, dir, "slow.csv", "uid,text,service,intent,type,lang\nu1,Öffne das Fenster,carControl,open_window,simple,de\n")
+	tbl, err := converter.Load(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	a.sq.baseURL.Set(srv.URL)
+	a.sq.model.Set("fake")
+	a.sq.apiKey.Set("k")
+	a.sq.timeout.Set("30")
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	a.sqRequestStart(false)
+	tt.Frame()
+	if err := tt.Click("确认开始"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, func() bool {
+		return len(a.sq.rowResults) == 1 && a.sq.rowResults[0].Get().Status == standquery.StatusGenerating
+	})
+	tt.Frame()
+	if !tt.HasText("生成中") {
+		t.Fatalf("in-flight row should show 生成中: %v", tt.Texts())
+	}
+	if tt.HasText("待生成") {
+		t.Fatalf("in-flight row should not show 待生成: %v", tt.Texts())
+	}
+	close(release)
+	waitFor(t, tt, func() bool {
+		return !a.sq.running.Peek() && a.sq.progress.Peek().Done == 1
+	})
+	tt.Frame()
+	rows := a.sq.resultsRows()
+	if rows[0].Status != standquery.StatusOK || rows[0].StandQuery != "打开车窗" {
+		t.Fatalf("completed row = %+v", rows[0])
+	}
+	if tt.HasText("生成中") {
+		t.Fatalf("generating status remained after completion: %v", tt.Texts())
+	}
+	if !tt.HasText("成功") {
+		t.Fatalf("completed row should show 成功: %v", tt.Texts())
+	}
+}
+
+func TestStandQuerySingleExportEntry(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FIELDGO_DATA_DIR", dir)
+	a := New()
+	tt := ui.NewTester(a.View, 1400, 900)
+	tt.Frame()
+	a.setTool(store.StandQueryTool)
+	tt.Frame()
+	tbl, err := converter.Load(writeTempCSV(t, dir, "export.csv", "uid,text,service,intent\nu1,Hallo,musicX,play\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.sqApplyTable(tbl)
+	tt.Frame()
+	counts := map[string]int{}
+	for _, text := range tt.Texts() {
+		if text == "导出结果" || text == "导出" {
+			counts[text]++
+		}
+	}
+	if counts["导出结果"] != 1 || counts["导出"] != 1 {
+		t.Fatalf("export entries = %v, want one title-bar export entry (label 导出结果 / text 导出): %v", counts, tt.Texts())
+	}
+	// The remaining title-bar entry routes to sqChooseExport: with no results
+	// it reports the same error instead of opening a save dialog.
+	if err := tt.Click("导出结果"); err != nil {
+		t.Fatalf("click title export: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("请先生成 stand_query") {
+		t.Fatalf("title export did not call sqChooseExport: %v", tt.Texts())
 	}
 }
 

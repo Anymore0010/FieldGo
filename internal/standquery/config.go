@@ -9,8 +9,9 @@ import (
 	"strings"
 )
 
-// ConfigSchema is written into tools/stand-query/config.json.
-const ConfigSchema = "fieldgo/standquery-config@1"
+// ConfigSchema is written into tools/stand-query/config.json. Version 2 adds
+// lang_value_map; version 1 files still load and are upgraded on save.
+const ConfigSchema = "fieldgo/standquery-config@2"
 
 // Config is persisted under the tool's data directory. The API key lives only
 // on the user's machine and is never shipped in the repository.
@@ -30,6 +31,9 @@ type Config struct {
 	IntentColumn   string `json:"intent_column,omitempty"`
 	TypeColumn     string `json:"type_column,omitempty"`
 	LangColumn     string `json:"lang_column,omitempty"`
+	// LangValueMap maps raw lang column values (or the language value parsed
+	// from "&language=..." custom params) to a locale code or language name.
+	LangValueMap map[string]string `json:"lang_value_map,omitempty"`
 }
 
 // DefaultConfig returns the DeepSeek-compatible defaults. The user fills in
@@ -77,6 +81,29 @@ func (c *Config) Normalize() {
 	c.TypeColumn = strings.TrimSpace(c.TypeColumn)
 	c.LangColumn = strings.TrimSpace(c.LangColumn)
 	c.Language = NormalizeLang(c.Language)
+	c.LangValueMap = normalizeValueMap(c.LangValueMap)
+}
+
+func normalizeValueMap(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" || v == "" {
+			continue
+		}
+		if code, ok := LookupLang(v); ok {
+			v = code
+		}
+		out[k] = v
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // ConfigPath is the tool config file location.

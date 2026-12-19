@@ -866,6 +866,9 @@ func TestConfigAndCacheFiles(t *testing.T) {
 	if cfg.BaseURL != "https://api.deepseek.com/v1" || cfg.Model != "deepseek-flash" || cfg.Concurrency != 4 || cfg.TimeoutSeconds != 60 || cfg.Language != "de-DE" {
 		t.Fatalf("defaults = %+v", cfg)
 	}
+	if cfg.TypeColumn != "" || len(cfg.LangValueMap) != 0 || cfg.Schema != ConfigSchema {
+		t.Fatalf("defaults type/langmap/schema = %q %v %q", cfg.TypeColumn, cfg.LangValueMap, cfg.Schema)
+	}
 	cfg.APIKey = "local-secret"
 	cfg.Concurrency = 99
 	cfg.TimeoutSeconds = 1

@@ -67,6 +67,7 @@ type sqPreviewKey struct {
 	Type        string
 	Lang        string
 	DefaultLang string
+	LangMap     string
 }
 
 // standQueryState holds the stand_query tool's signals and run state.
@@ -88,6 +89,7 @@ type standQueryState struct {
 	protocolPath *ui.Signal[string]
 	lang         *ui.Signal[string]
 	ignoreEntity *ui.Signal[bool]
+	langMapText  *ui.Signal[string]
 	contextTexts []string
 	previewRows  []sqPreviewRow
 	rowResults   []*ui.Signal[standquery.Result]
@@ -136,6 +138,7 @@ func newStandQueryState() *standQueryState {
 		protocolPath:  ui.NewSignal(""),
 		lang:          ui.NewSignal(def.Language),
 		ignoreEntity:  ui.NewSignal(false),
+		langMapText:   ui.NewSignal(""),
 		uidCol:        ui.NewSignal(""),
 		textCol:       ui.NewSignal(""),
 		svcCol:        ui.NewSignal(""),
@@ -186,7 +189,27 @@ func (sq *standQueryState) previewKey() sqPreviewKey {
 		Type:        sq.typeCol.Get(),
 		Lang:        sq.langCol.Get(),
 		DefaultLang: sq.lang.Get(),
+		LangMap:     standquery.FormatValueMapText(standquery.ParseValueMapText(sq.langMapText.Get())),
 	}
+}
+
+// sqLangValueMap parses the editable lang value-map text.
+func (sq *standQueryState) sqLangValueMap() map[string]string {
+	return standquery.ParseValueMapText(sq.langMapText.Peek())
+}
+
+// resolveLangCell resolves a lang column cell using the user's value map and
+// built-in language lookup. Unresolvable non-empty cells are returned as-is so
+// planning reports them as an unknown language.
+func (sq *standQueryState) resolveLangCell(raw string, custom map[string]string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if code, ok := standquery.ResolveLang(raw, custom); ok {
+		return code
+	}
+	return raw
 }
 
 func (sq *standQueryState) gatherConfig() standquery.Config {
@@ -205,6 +228,7 @@ func (sq *standQueryState) gatherConfig() standquery.Config {
 	cfg.IntentColumn = sq.intentCol.Peek()
 	cfg.TypeColumn = sq.typeCol.Peek()
 	cfg.LangColumn = sq.langCol.Peek()
+	cfg.LangValueMap = standquery.ParseValueMapText(sq.langMapText.Peek())
 	cfg.Normalize()
 	return cfg
 }
@@ -224,6 +248,7 @@ func (sq *standQueryState) applyConfig(cfg standquery.Config) {
 	sq.intentCol.Set(cfg.IntentColumn)
 	sq.typeCol.Set(cfg.TypeColumn)
 	sq.langCol.Set(cfg.LangColumn)
+	sq.langMapText.Set(standquery.FormatValueMapText(cfg.LangValueMap))
 }
 
 func NormalizeLangOrDe(lang string) string { return standquery.NormalizeLang(lang) }
@@ -446,6 +471,9 @@ func (a *App) sqApplyTable(t *converter.Table) {
 	sq.table.Set(t)
 	sq.clearResults()
 	sq.progress.Set(sqProgress{})
+	// type is never auto-selected; a new table starts unmapped until the
+	// user picks a column manually.
+	sq.typeCol.Set("")
 	a.sqAutoMatchColumns(t)
 	a.sqRefreshContexts()
 	sq.confirmOpen.Set(false)
@@ -537,6 +565,7 @@ func (a *App) sqPreviewBody(key sqPreviewKey) {
 		return t.Column(name)
 	}
 	uidIdx, textIdx, svcIdx, intentIdx, typeIdx, langIdx := col(key.UID), col(key.Text), col(key.Service), col(key.Intent), col(key.Type), col(key.Lang)
+	langMap := sq.sqLangValueMap()
 	rows := make([]standquery.RowInput, len(t.Rows))
 	for i, row := range t.Rows {
 		rows[i] = standquery.RowInput{
@@ -545,7 +574,7 @@ func (a *App) sqPreviewBody(key sqPreviewKey) {
 			Service: cellAt(row, svcIdx),
 			Intent:  cellAt(row, intentIdx),
 			Type:    cellAt(row, typeIdx),
-			Lang:    cellAt(row, langIdx),
+			Lang:    sq.resolveLangCell(cellAt(row, langIdx), langMap),
 		}
 	}
 	contexts := standquery.BuildContexts(rows)
@@ -590,20 +619,7 @@ func (a *App) sqPreviewBody(key sqPreviewKey) {
 	for i := range items {
 		items[i] = i
 	}
-	cols := []ui.TableColumn{
-		{Title: "#", Width: 44, RowHeader: true, Fixed: true, Frozen: true},
-		{Title: "输入上下文", ID: "context", Width: 230, MinWidth: 120},
-		{Title: "uid", ID: "uid", Width: 90, MinWidth: 56},
-		{Title: "text", ID: "text", Width: 180, MinWidth: 80},
-		{Title: "service", ID: "service", Width: 110, MinWidth: 70},
-		{Title: "intent", ID: "intent", Width: 130, MinWidth: 80},
-		{Title: "type", ID: "input_type", Width: 84, MinWidth: 56},
-		{Title: "lang", ID: "lang", Width: 78, MinWidth: 56},
-		{Title: "stand_query", ID: "stand_query", Width: 280, MinWidth: 160},
-		{Title: "type（结果）", ID: "result_type", Width: 92, MinWidth: 70},
-		{Title: "status", ID: "status", Width: 88, MinWidth: 72},
-		{Title: "issues", ID: "issues", Width: 260, MinWidth: 120},
-	}
+	cols := sqPreviewColumns()
 	mutedCell := func(v string, size float32) {
 		if strings.TrimSpace(v) == "" {
 			ui.Text("—").Style(s.FontSize(size), s.TextColor(s.Palette.TextMuted))
@@ -618,23 +634,23 @@ func (a *App) sqPreviewBody(key sqPreviewKey) {
 		case 0:
 			ui.Text(strconv.Itoa(i+1)).Style(monoStyle, s.TextColor(s.Palette.TextMuted))
 		case 1:
+			mutedCell(row.UID, 11)
+		case 2:
+			mutedCell(row.Text, 11)
+		case 3:
 			if strings.TrimSpace(row.Context) == "" {
 				ui.Text("—").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			} else {
 				ui.Text(row.Context).Style(s.FontSize(11), s.MaxLines(2)).Tooltip(row.Context)
 			}
-		case 2:
-			mutedCell(row.UID, 11)
-		case 3:
-			mutedCell(row.Text, 11)
 		case 4:
-			mutedCell(row.Service, 11)
-		case 5:
-			mutedCell(row.Intent, 11)
-		case 6:
-			mutedCell(row.Type, 11)
-		case 7:
 			mutedCell(row.Lang, 11)
+		case 5:
+			mutedCell(row.Service, 11)
+		case 6:
+			mutedCell(row.Intent, 11)
+		case 7:
+			mutedCell(row.Type, 11)
 		case 8:
 			ui.Text(func() string {
 				v := resSig.Get().StandQuery
@@ -672,11 +688,16 @@ func (a *App) sqPreviewBody(key sqPreviewKey) {
 					return s.Of(s.TextColor(s.Palette.Warning))
 				case standquery.StatusFailed:
 					return s.Of(s.TextColor(s.Palette.Danger))
+				case standquery.StatusGenerating:
+					return s.Of(s.TextColor(s.Palette.Accent))
 				default:
 					return s.Of(s.TextColor(s.Palette.TextMuted))
 				}
 			})).Tooltip(func() string {
 				if v := resSig.Get().Status; v != "" {
+					if v == standquery.StatusGenerating {
+						return "生成中"
+					}
 					return v
 				}
 				return "待生成"
@@ -699,6 +720,25 @@ func (a *App) sqPreviewBody(key sqPreviewKey) {
 		return fmt.Sprintf("第 %d 行", i+1)
 	}).Label("stand_query 结果预览").Style(s.Width(s.Fill), s.Grow(1))
 	sq.previewTable = tbl
+}
+
+// sqPreviewColumns is the result table's column layout:
+// # | uid | text | 输入上下文 | lang | service | intent | type | stand_query | type（结果） | status | issues
+func sqPreviewColumns() []ui.TableColumn {
+	return []ui.TableColumn{
+		{Title: "#", Width: 44, RowHeader: true, Fixed: true, Frozen: true},
+		{Title: "uid", ID: "uid", Width: 90, MinWidth: 56},
+		{Title: "text", ID: "text", Width: 180, MinWidth: 80},
+		{Title: "输入上下文", ID: "context", Width: 230, MinWidth: 120},
+		{Title: "lang", ID: "lang", Width: 78, MinWidth: 56},
+		{Title: "service", ID: "service", Width: 110, MinWidth: 70},
+		{Title: "intent", ID: "intent", Width: 130, MinWidth: 80},
+		{Title: "type", ID: "input_type", Width: 84, MinWidth: 56},
+		{Title: "stand_query", ID: "stand_query", Width: 280, MinWidth: 160},
+		{Title: "type（结果）", ID: "result_type", Width: 92, MinWidth: 70},
+		{Title: "status", ID: "status", Width: 88, MinWidth: 72},
+		{Title: "issues", ID: "issues", Width: 260, MinWidth: 120},
+	}
 }
 
 func normalizeColumnName(s string) string {
@@ -740,7 +780,8 @@ func (a *App) sqAutoMatchColumns(t *converter.Table) {
 	assign(sq.textCol, "text", "text对比环境", "text_1对比环境", "用户文本", "用户话语", "文本")
 	assign(sq.svcCol, "service", "service标注", "服务")
 	assign(sq.intentCol, "intent", "intent标注", "意图")
-	assign(sq.typeCol, "type", "type标签", "类型")
+	// type is intentionally not auto-matched: it defaults to unmapped and is
+	// chosen manually by the user.
 	assign(sq.langCol, "lang", "language", "语种", "语言")
 }
 
@@ -873,6 +914,7 @@ func (a *App) sqBuildRows() ([]standquery.RowInput, error) {
 	if err != nil {
 		return nil, err
 	}
+	langMap := a.sq.sqLangValueMap()
 	rows := make([]standquery.RowInput, len(t.Rows))
 	for i, row := range t.Rows {
 		rows[i] = standquery.RowInput{
@@ -881,7 +923,7 @@ func (a *App) sqBuildRows() ([]standquery.RowInput, error) {
 			Service: cellAt(row, svc),
 			Intent:  cellAt(row, intent),
 			Type:    cellAt(row, typ),
-			Lang:    cellAt(row, lang),
+			Lang:    a.sq.resolveLangCell(cellAt(row, lang), langMap),
 		}
 	}
 	return rows, nil
@@ -999,6 +1041,11 @@ func (a *App) sqConfirmStart() {
 			Client:       client,
 			Cache:        cache,
 			Concurrency:  cfg.Concurrency,
+			OnRowStart: func(index int) {
+				a.c.Post(func() {
+					a.sqOnRowStart(index)
+				})
+			},
 			OnResult: func(index int, res standquery.Result, done, total int) {
 				a.c.Post(func() {
 					a.sqOnResult(index, res, done, total)
@@ -1009,6 +1056,14 @@ func (a *App) sqConfirmStart() {
 			a.sqFinish(results, started, table, path)
 		})
 	}()
+}
+
+// sqOnRowStart marks a row as in-flight ("生成中") while its model call runs.
+func (a *App) sqOnRowStart(index int) {
+	sq := a.sq
+	if index >= 0 && index < len(sq.rowResults) {
+		sq.rowResults[index].Set(standquery.Result{Status: standquery.StatusGenerating})
+	}
 }
 
 func (a *App) sqOnResult(index int, res standquery.Result, done, total int) {
@@ -1297,10 +1352,6 @@ func (a *App) standQueryView() {
 						ui.Text("取消生成")
 					})
 				})
-				ui.Button("").Label("导出结果").Style(tableActionStyle).Disabled(func() bool { return sq.running.Get() || len(sq.resultsRows()) == 0 }).OnClick(a.sqChooseExport).Children(func() {
-					ui.Icon(iconExport).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
-					ui.Text("导出结果")
-				})
 			})
 			ui.Divider()
 			// Mapping row. DynamicOn rebuilds the choices when a table is loaded.
@@ -1308,8 +1359,9 @@ func (a *App) standQueryView() {
 				ui.Column().Style(s.Padding(8, 12, 10, 12), s.Gap(6)).Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 						ui.Text("列映射").Style(s.FontSize(11.5), s.FontWeight(s.Semibold))
-						ui.Text("同一 uid 的多行按顺序拼接 text 作为多轮上下文（uid 留空则每行独立单轮）；text / service / intent 必填；type、lang 可选").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+						ui.Text("同一 uid 的多行按顺序拼接 text 作为多轮上下文（uid 留空则每行独立单轮）；text / service / intent 必填；lang、uid、type 可选（type 默认不选）").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 					})
+					ui.Text("lang 列支持裸值（de、de-DE、德语、German）和 &language=xx_XX 自定义参数；自定义列值映射在「工具设置」中编辑。").Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
 					var opts []string
 					opts = append(opts, "")
 					if t := sq.table.Get(); t != nil {
@@ -1344,17 +1396,16 @@ func (a *App) standQueryView() {
 						})
 					}
 					ui.Row().Style(s.Gap(10), s.Align(s.End), s.Wrap(true)).Children(func() {
+						colSelect("lang 列（可选）", sq.langCol, false)
 						colSelect("uid 列（拼接上下文）", sq.uidCol, false)
 						colSelect("text 列（必填）", sq.textCol, true)
 						colSelect("service 列（必填）", sq.svcCol, true)
 						colSelect("intent 列（必填）", sq.intentCol, true)
 						colSelect("type 列（可选）", sq.typeCol, false)
-						colSelect("lang 列（可选）", sq.langCol, false)
 						ui.Column().Style(s.Gap(2)).Children(func() {
 							ui.Text("默认语言").Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.NoWrap(true))
 							ui.SelectNamed(sq.lang, languageOptions(), languageOptionLabel).Label("默认语言").Style(inputStyle, s.Width(150)).OnChange(a.sqOnMappingChanged)
 						})
-						ui.Checkbox(sq.ignoreEntity, "允许槽值不在原文（忽略实体检查）").Style(s.FontSize(10.5)).OnChange(a.sqOnMappingChanged)
 					})
 				})
 			})
@@ -1426,6 +1477,8 @@ func (a *App) sqResultPanel() {
 
 func statusLabelZh(status string) string {
 	switch status {
+	case standquery.StatusGenerating:
+		return "生成中"
 	case standquery.StatusOK:
 		return "成功"
 	case standquery.StatusRepaired:
@@ -1477,6 +1530,10 @@ func (a *App) standQueryDialogs() {
 					ui.Text("默认语言").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					ui.SelectNamed(sq.lang, languageOptions(), languageOptionLabel).Label("默认语言设置").Style(inputStyle, s.Width(180))
 					ui.Checkbox(sq.ignoreEntity, "默认允许槽值不在原文（可被行级覆盖）").Style(s.FontSize(10.5))
+				})
+				ui.Column().Style(s.Gap(3)).Children(func() {
+					ui.Text("lang 列值映射（原值=目标语种/中文名，每行一条；也支持 Tab 或逗号分隔；支持 &language=... 参数中的 language 值，优先于内置归一）").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Wrap(true))
+					ui.TextArea(sq.langMapText).Placeholder("例如：de_DE=de-DE\n自定义源值=德语").Label("lang 列值映射").Style(s.Height(64), s.FontSize(11), s.Padding(4, 8))
 				})
 			})
 			ui.Row().Style(s.Justify(s.End), s.Gap(8)).Children(func() {

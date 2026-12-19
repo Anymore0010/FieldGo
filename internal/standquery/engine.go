@@ -9,10 +9,11 @@ import (
 
 // Row status values.
 const (
-	StatusOK       = "ok"
-	StatusRepaired = "repaired"
-	StatusSkipped  = "skipped"
-	StatusFailed   = "failed"
+	StatusGenerating = "generating"
+	StatusOK         = "ok"
+	StatusRepaired   = "repaired"
+	StatusSkipped    = "skipped"
+	StatusFailed     = "failed"
 )
 
 // RowInput is one input row after column mapping. UID groups rows into one
@@ -48,6 +49,7 @@ const (
 type RowPlan struct {
 	Action  string
 	Type    string // resolved type, empty when the model must choose
+	Lang    string // resolved locale code for the model call
 	Result  Result
 	Turns   []Turn
 	Context string // rendered context used for caching and preview
@@ -86,7 +88,7 @@ func planRow(p *Protocol, row RowInput, ctx RowContext, defaultLang string) RowP
 	if lang == "" {
 		lang = defaultLang
 	}
-	normalizedLang, okLang := LookupLang(lang)
+	normalizedLang, okLang := ResolveLang(lang, nil)
 	if !okLang {
 		turns := ctx.Turns
 		contextText := RenderMessages(turns)
@@ -142,7 +144,7 @@ func planRow(p *Protocol, row RowInput, ctx RowContext, defaultLang string) RowP
 				}
 			}
 			// Let the model choose among the allowed types.
-			return RowPlan{Action: ActionCall, Type: "", Turns: turns, Context: contextText}
+			return RowPlan{Action: ActionCall, Type: "", Lang: lang, Turns: turns, Context: contextText}
 		}
 	}
 	tb, ok := p.TypeBlock(service, intent, typeInput)
@@ -167,7 +169,7 @@ func planRow(p *Protocol, row RowInput, ctx RowContext, defaultLang string) RowP
 			Result:  Result{StandQuery: fixed, Type: typeInput, Status: StatusOK},
 		}
 	}
-	return RowPlan{Action: ActionCall, Type: typeInput, Turns: turns, Context: contextText}
+	return RowPlan{Action: ActionCall, Type: typeInput, Lang: lang, Turns: turns, Context: contextText}
 }
 
 // RunOptions configures a batch run.
@@ -179,6 +181,10 @@ type RunOptions struct {
 	Cache        *Cache
 	Concurrency  int
 	MaxRepairs   int
+	// OnRowStart is called from a worker goroutine right before a row starts
+	// its model call (only rows whose plan action is ActionCall). It may run
+	// concurrently for different rows.
+	OnRowStart func(index int)
 	// OnResult is called in the Run goroutine for each completed row, in
 	// completion order. done counts completed rows from 1 to total.
 	OnResult func(index int, res Result, done, total int)
@@ -242,6 +248,9 @@ func Run(ctx context.Context, p *Protocol, rows []RowInput, opts RunOptions) []R
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
+				if opts.OnRowStart != nil {
+					opts.OnRowStart(i)
+				}
 				results[i] = processCall(ctx, p, rows[i], plan.Rows[i], opts)
 				doneCh <- i
 			}
@@ -270,11 +279,18 @@ func Run(ctx context.Context, p *Protocol, rows []RowInput, opts RunOptions) []R
 }
 
 func processCall(ctx context.Context, p *Protocol, row RowInput, rp RowPlan, opts RunOptions) Result {
-	lang := strings.TrimSpace(row.Lang)
+	lang := rp.Lang
 	if lang == "" {
-		lang = opts.DefaultLang
+		raw := strings.TrimSpace(row.Lang)
+		if raw == "" {
+			raw = opts.DefaultLang
+		}
+		if code, ok := ResolveLang(raw, nil); ok {
+			lang = code
+		} else {
+			lang = NormalizeLang(raw)
+		}
 	}
-	lang = NormalizeLang(lang)
 	service := strings.TrimSpace(row.Service)
 	intent := strings.TrimSpace(row.Intent)
 	typeInput := rp.Type
